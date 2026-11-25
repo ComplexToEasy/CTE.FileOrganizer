@@ -99,6 +99,58 @@ public sealed class PlanExecutorTests
     }
 
     [Fact]
+    public async Task Journal_failure_before_pending_prevents_the_move()
+    {
+        var events = new List<string>();
+        var journal = new FakeJournal(events) { FailPending = true };
+        var factory = new FakeMoveFactory(events, _ => new TestPreparedMove(events, MoveCommitOutcome.Moved));
+        var (review, revision) = CreateReview();
+
+        await Assert.ThrowsAsync<JournalUnavailableException>(() =>
+            new PlanExecutor(journal, new FakeLeaseProvider(events, available: true), factory)
+                .ExecuteAsync(review, revision, true, null, CancellationToken.None));
+
+        Assert.Contains("prepare", events);
+        Assert.DoesNotContain("commit", events);
+        Assert.Empty(journal.Operations);
+        Assert.DoesNotContain(events, item => item.StartsWith("run:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Journal_failure_after_the_move_leaves_the_operation_pending_for_recovery()
+    {
+        var events = new List<string>();
+        var journal = new FakeJournal(events) { FailCompletedMark = true };
+        var factory = new FakeMoveFactory(events, _ => new TestPreparedMove(events, MoveCommitOutcome.Moved));
+        var (review, revision) = CreateReview();
+
+        await Assert.ThrowsAsync<JournalUnavailableException>(() =>
+            new PlanExecutor(journal, new FakeLeaseProvider(events, available: true), factory)
+                .ExecuteAsync(review, revision, true, null, CancellationToken.None));
+
+        Assert.Contains("commit", events);
+        Assert.Equal(JournalOperationStatus.Pending, Assert.Single(journal.Operations.Values).Status);
+        Assert.DoesNotContain("run:Completed", events);
+    }
+
+    [Fact]
+    public async Task Journal_failure_while_finishing_the_run_does_not_report_success()
+    {
+        var events = new List<string>();
+        var journal = new FakeJournal(events) { FailRunMark = true };
+        var factory = new FakeMoveFactory(events, _ => new TestPreparedMove(events, MoveCommitOutcome.Moved));
+        var (review, revision) = CreateReview();
+
+        await Assert.ThrowsAsync<JournalUnavailableException>(() =>
+            new PlanExecutor(journal, new FakeLeaseProvider(events, available: true), factory)
+                .ExecuteAsync(review, revision, true, null, CancellationToken.None));
+
+        Assert.Equal(JournalOperationStatus.Completed, Assert.Single(journal.Operations.Values).Status);
+        Assert.Contains("run:Completed", events);
+        Assert.Null(journal.LastRunStatus);
+    }
+
+    [Fact]
     public async Task Missing_root_identity_prevents_execution_before_lease()
     {
         var events = new List<string>();
@@ -204,6 +256,10 @@ public sealed class PlanExecutorTests
         private int sequence;
         public List<string> Events => events;
         public Dictionary<Guid, JournalOperation> Operations { get; } = [];
+        public JournalRunStatus? LastRunStatus { get; private set; }
+        public bool FailPending { get; init; }
+        public bool FailCompletedMark { get; init; }
+        public bool FailRunMark { get; init; }
 
         public Task InitializeAsync(CancellationToken cancellationToken)
         {
@@ -222,6 +278,7 @@ public sealed class PlanExecutorTests
             CancellationToken cancellationToken)
         {
             events.Add("pending");
+            if (FailPending) throw new JournalUnavailableException("Synthetic journal failure.");
             var record = new JournalOperation(operation.OperationId, operation.RunId, ++sequence,
                 operation.OriginalPath, operation.DestinationPath, operation.SourceVolumeId,
                 operation.SourceFileId, operation.SourceLength, operation.SourceLastWriteUtc, null,
@@ -234,6 +291,8 @@ public sealed class PlanExecutorTests
             string? sha256, int? errorCode, string? errorMessage, CancellationToken cancellationToken)
         {
             events.Add($"operation:{status}");
+            if (FailCompletedMark && status == JournalOperationStatus.Completed)
+                throw new JournalUnavailableException("Synthetic journal failure.");
             var updated = Operations[operationId] with
             {
                 Status = status, Sha256 = sha256, ErrorCode = errorCode, ErrorMessage = errorMessage
@@ -246,6 +305,8 @@ public sealed class PlanExecutorTests
             string? errorMessage, CancellationToken cancellationToken)
         {
             events.Add($"run:{status}");
+            if (FailRunMark) throw new JournalUnavailableException("Synthetic journal failure.");
+            LastRunStatus = status;
             return Task.FromResult(new JournalRun(runId, @"C:\source", @"C:\destination",
                 ConflictPolicy.Skip, status, Now, Now, errorCode, errorMessage));
         }

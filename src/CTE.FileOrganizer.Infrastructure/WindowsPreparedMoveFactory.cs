@@ -98,9 +98,10 @@ public sealed class WindowsPreparedMoveFactory(RootValidator rootValidator, IRoo
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var parent = await OpenOrCreateDestinationParentAsync(cancellationToken).ConfigureAwait(false);
+                // Revalidate before creating any destination folder or mutating either tree.
                 var current = WindowsFileInspection.Inspect(sourceStream.SafeFileHandle);
                 if (!MatchesSnapshot(current, operation.Source)) return MoveCommitOutcome.Rejected;
+                var parent = await OpenOrCreateDestinationParentAsync(cancellationToken).ConfigureAwait(false);
 
                 moveAttempted = true;
                 var result = WindowsSafeFileMover.Move(sourceStream.SafeFileHandle, sourceChain.Leaf,

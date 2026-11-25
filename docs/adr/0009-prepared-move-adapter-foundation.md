@@ -27,7 +27,11 @@ write-denying source opens, handle-relative destination directory creation, and 
 ## Consequences and remaining risks
 
 - Isolated Windows tests cover a successful synthetic move with directory creation and an
-  execute-time destination collision that preserves both files. They are not run in this session.
+  execute-time destination collision that preserves both files; both pass after test handles are
+  released before content assertions.
+- End-to-end Windows tests now exercise the real journal, executor, factory and mover together,
+  including crash-like reconciliation. These are synthetic fixtures, not release-gate NTFS or
+  timeout/crash-injection certification.
 - Missing category directories may remain empty after a safe failure or crash; v1 never removes
   directories automatically.
 - Root/ancestor substitution races, failures between journal/mkdir/rename/finalization, multiple

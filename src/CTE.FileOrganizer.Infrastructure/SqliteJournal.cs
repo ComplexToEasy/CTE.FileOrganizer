@@ -11,7 +11,8 @@ namespace CTE.FileOrganizer.Infrastructure;
 /// A failed or unverifiable write raises <see cref="JournalUnavailableException"/> so callers must
 /// stop before mutating user files. This class does not move files.
 /// </summary>
-public sealed class SqliteJournal(string databasePath, IClock clock) : IOperationJournal, IDisposable
+public sealed class SqliteJournal(string databasePath, IClock clock)
+    : IOperationJournal, IJournalHistoryReader, IDisposable
 {
     private const int SchemaVersion = 1;
     private const int BusyTimeoutMilliseconds = 5_000;
@@ -256,6 +257,56 @@ public sealed class SqliteJournal(string databasePath, IClock clock) : IOperatio
             return operations.AsReadOnly();
         }, cancellationToken);
 
+    public Task<IReadOnlyList<JournalRunSummary>> GetRecentRunsAsync(int limit,
+        CancellationToken cancellationToken)
+    {
+        if (limit is < 1 or > 1_000) throw new ArgumentOutOfRangeException(nameof(limit));
+        return ReadAsync<IReadOnlyList<JournalRunSummary>>(async (connection, token) =>
+        {
+            var runs = new List<JournalRunSummary>();
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT r.run_id, r.source_root, r.destination_root, r.conflict_policy, r.status,
+                       r.created_utc, r.updated_utc, r.error_code, r.error_message,
+                       COUNT(o.operation_id),
+                       COALESCE(SUM(CASE WHEN o.status = $completed THEN 1 ELSE 0 END), 0),
+                       COALESCE(SUM(CASE WHEN o.status = $skipped THEN 1 ELSE 0 END), 0),
+                       COALESCE(SUM(CASE WHEN o.status = $failed THEN 1 ELSE 0 END), 0),
+                       COALESCE(SUM(CASE WHEN o.status = $pending THEN 1 ELSE 0 END), 0),
+                       COALESCE(SUM(CASE WHEN o.status = $ambiguous THEN 1 ELSE 0 END), 0),
+                       COALESCE(SUM(CASE WHEN o.status = $recovered THEN 1 ELSE 0 END), 0),
+                       COALESCE(SUM(CASE WHEN o.status = $notExecuted THEN 1 ELSE 0 END), 0)
+                FROM runs r LEFT JOIN operations o ON o.run_id = r.run_id
+                GROUP BY r.run_id, r.source_root, r.destination_root, r.conflict_policy, r.status,
+                         r.created_utc, r.updated_utc, r.error_code, r.error_message
+                ORDER BY r.created_utc DESC, r.run_id DESC
+                LIMIT $limit;
+                """;
+            command.Parameters.AddWithValue("$completed", nameof(JournalOperationStatus.Completed));
+            command.Parameters.AddWithValue("$skipped", nameof(JournalOperationStatus.Skipped));
+            command.Parameters.AddWithValue("$failed", nameof(JournalOperationStatus.Failed));
+            command.Parameters.AddWithValue("$pending", nameof(JournalOperationStatus.Pending));
+            command.Parameters.AddWithValue("$ambiguous", nameof(JournalOperationStatus.Ambiguous));
+            command.Parameters.AddWithValue("$recovered", nameof(JournalOperationStatus.RecoveredCompleted));
+            command.Parameters.AddWithValue("$notExecuted", nameof(JournalOperationStatus.NotExecuted));
+            command.Parameters.AddWithValue("$limit", limit);
+            await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+            while (await reader.ReadAsync(token).ConfigureAwait(false))
+            {
+                runs.Add(new(ReadRun(reader),
+                    ReadCount(reader, 9),
+                    ReadCount(reader, 10),
+                    ReadCount(reader, 11),
+                    ReadCount(reader, 12),
+                    ReadCount(reader, 13),
+                    ReadCount(reader, 14),
+                    ReadCount(reader, 15),
+                    ReadCount(reader, 16)));
+            }
+            return runs.AsReadOnly();
+        }, cancellationToken);
+    }
+
     public void Dispose() => gate.Dispose();
 
     private async Task InitializeCoreAsync(CancellationToken cancellationToken)
@@ -488,6 +539,9 @@ public sealed class SqliteJournal(string databasePath, IClock clock) : IOperatio
         ReadTimestamp(reader, 13),
         reader.IsDBNull(14) ? null : reader.GetInt32(14),
         reader.IsDBNull(15) ? null : reader.GetString(15));
+
+    private static int ReadCount(SqliteDataReader reader, int ordinal) =>
+        checked((int)reader.GetInt64(ordinal));
 
     private static DateTimeOffset ReadTimestamp(SqliteDataReader reader, int ordinal) =>
         DateTimeOffset.Parse(reader.GetString(ordinal), CultureInfo.InvariantCulture,

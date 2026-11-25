@@ -77,6 +77,7 @@ public sealed class OrganizerViewModel(RootValidator validator, PreviewService p
 
     private string source = string.Empty, destination = string.Empty;
     private string status = "Choose source and destination folders to check them.";
+    private string recoveryNotice = string.Empty;
     private string summary = string.Empty;
     private bool isBusy, recursive = true;
     private FolderMode selectedMode = FolderMode.Category;
@@ -131,6 +132,18 @@ public sealed class OrganizerViewModel(RootValidator validator, PreviewService p
     {
         get => summary;
         private set { if (summary == value) return; summary = value; Changed(); }
+    }
+
+    public string RecoveryNotice => recoveryNotice;
+    public bool HasRecoveryNotice => !string.IsNullOrWhiteSpace(recoveryNotice);
+
+    /// <summary>Shows a startup-recovery message without changing the preview or enabling execution.</summary>
+    public void ShowRecoveryNotice(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return;
+        recoveryNotice = message;
+        Changed(nameof(RecoveryNotice));
+        Changed(nameof(HasRecoveryNotice));
     }
 
     public bool IsBusy
