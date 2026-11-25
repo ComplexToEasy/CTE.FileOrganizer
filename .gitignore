@@ -1,0 +1,6 @@
+.dotnet/
+**/bin/
+**/obj/
+.vs/
+TestResults/
+artifacts/

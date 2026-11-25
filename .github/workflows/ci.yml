@@ -1,0 +1,16 @@
+name: Build and test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet restore CTE.FileOrganizer.sln --locked-mode
+      - run: dotnet build CTE.FileOrganizer.sln -c Release --no-restore
+      - run: dotnet test CTE.FileOrganizer.sln -c Release --no-build --no-restore
