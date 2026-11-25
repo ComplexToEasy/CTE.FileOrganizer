@@ -12,6 +12,8 @@ public sealed class ScanDirectoryUnavailableException(string message) : IOExcept
 public interface ISafeScanFileSystem
 {
     IAsyncEnumerable<ScanEntry> EnumerateDirectoryAsync(string directory, CancellationToken cancellationToken);
+    /// <summary>Returns the no-follow handle identity of an already validated directory root.</summary>
+    Task<DirectoryIdentity?> GetDirectoryIdentityAsync(string directory, CancellationToken cancellationToken);
     /// <summary>Returns every occupied candidate destination needed by the planner, or fails if completeness cannot be established.</summary>
     Task<IReadOnlyList<string>> GetOccupiedDestinationsAsync(string destinationRoot, CancellationToken cancellationToken);
 }
@@ -30,6 +32,11 @@ public sealed class ReadOnlyScanner(RootValidator validator, ISafeScanFileSystem
         if (!validation.IsValid) throw new InvalidOperationException(validation.Reason);
         var source = validation.Source!;
         var destination = validation.Destination!;
+        var sourceIdentity = await fileSystem.GetDirectoryIdentityAsync(source, cancellationToken).ConfigureAwait(false);
+        var destinationIdentity = await fileSystem.GetDirectoryIdentityAsync(destination, cancellationToken).ConfigureAwait(false);
+        if (!ValidIdentity(sourceIdentity, validation.VolumeIdentity) ||
+            !ValidIdentity(destinationIdentity, validation.VolumeIdentity))
+            throw new InvalidOperationException("A selected root identity could not be verified.");
         var files = new List<FileSnapshot>();
         var issues = new List<ScanIssue>();
         var pending = new Stack<string>();
@@ -89,6 +96,15 @@ public sealed class ReadOnlyScanner(RootValidator validator, ISafeScanFileSystem
         cancellationToken.ThrowIfCancellationRequested();
         var sorted = files.OrderBy(file => file.FullPath, StringComparer.OrdinalIgnoreCase)
             .ThenBy(file => file.FullPath, StringComparer.Ordinal).ToArray();
-        return new(source, destination, Array.AsReadOnly(sorted), Array.AsReadOnly(occupied.ToArray()), Array.AsReadOnly(issues.ToArray()));
+        return new ScanResult(source, destination, Array.AsReadOnly(sorted), Array.AsReadOnly(occupied.ToArray()),
+            Array.AsReadOnly(issues.ToArray()))
+        {
+            SourceRootIdentity = sourceIdentity,
+            DestinationRootIdentity = destinationIdentity
+        };
     }
+
+    private static bool ValidIdentity(DirectoryIdentity? identity, string? expectedVolume) =>
+        identity is { FileId.Length: > 0, VolumeId.Length: > 0 } &&
+        string.Equals(identity.VolumeId, expectedVolume, StringComparison.OrdinalIgnoreCase);
 }

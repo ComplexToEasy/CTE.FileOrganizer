@@ -84,6 +84,32 @@ public sealed class WindowsSafeScanFileSystem : ISafeScanFileSystem, IDisposable
         }
     }
 
+    public Task<DirectoryIdentity?> GetDirectoryIdentityAsync(string directory,
+        CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!WindowsPathPolicy.TryNormalize(directory, out var normalized))
+            throw new ScanDirectoryUnavailableException("The folder path is not supported.");
+        try
+        {
+            using var handle = OpenDirectoryChain(normalized, cancellationToken);
+            var facts = WindowsDirectoryInspection.Inspect(handle);
+            if (facts.Exists != true || facts.IsDirectory != true || facts.IsReparsePoint != false ||
+                facts.IsHiddenOrSystem != false || facts.IsCloudOrSync != false || facts.IsCaseSensitive != false)
+                throw new ScanDirectoryUnavailableException("A selected root is excluded or could not be verified.");
+            var identity = WindowsFileInspection.Inspect(handle);
+            if (!string.Equals(identity.VolumeId, EnsureVolume(normalized), StringComparison.OrdinalIgnoreCase))
+                throw new ScanDirectoryUnavailableException("A selected root volume could not be verified.");
+            return Task.FromResult<DirectoryIdentity?>(new(identity.VolumeId, identity.FileId));
+        }
+        catch (ScanDirectoryUnavailableException) { throw; }
+        catch (Exception ex) when (IsExpectedFileError(ex))
+        {
+            throw new ScanDirectoryUnavailableException("A selected root identity could not be verified.");
+        }
+    }
+
     /// <summary>
     /// Returns every file path below the destination so the planner can reserve occupied names.
     /// Any folder that cannot be verified aborts the scan instead of producing an incomplete answer.

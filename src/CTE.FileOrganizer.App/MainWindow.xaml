@@ -5,6 +5,8 @@
     <DockPanel Margin="24">
         <StackPanel DockPanel.Dock="Top">
             <TextBlock Text="CTE File Organizer" FontSize="26" FontWeight="SemiBold" />
+            <TextBlock Margin="0,4,0,12" TextWrapping="Wrap" Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
+                       Text="Scan a folder and preview how files can be organized by category or date, without changing anything." />
             <TextBlock Margin="0,8,0,20" TextWrapping="Wrap" Text="{Binding Status}" AutomationProperties.LiveSetting="Polite" />
             <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

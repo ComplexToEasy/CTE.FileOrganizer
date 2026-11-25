@@ -18,7 +18,11 @@ public sealed record ScanProgress(int ScannedFiles, long ScannedBytes);
 public sealed record ScanIssue(string Path, string Reason);
 public sealed record ScanResult(string SourceRoot, string DestinationRoot,
     IReadOnlyList<FileSnapshot> Files, IReadOnlyList<string> OccupiedDestinations,
-    IReadOnlyList<ScanIssue> Issues);
+    IReadOnlyList<ScanIssue> Issues)
+{
+    public DirectoryIdentity? SourceRootIdentity { get; init; }
+    public DirectoryIdentity? DestinationRootIdentity { get; init; }
+}
 public sealed record PreviewResult(OrganizationPlan Plan, IReadOnlyList<ScanIssue> Issues);
 
 /// <summary>Coordinates read-only scan and planning. The source is responsible for all path safety checks.</summary>
@@ -33,6 +37,11 @@ public sealed class PreviewService(IReadOnlyScanSource source, IClock clock)
         cancellationToken.ThrowIfCancellationRequested();
         var plan = OrganizationPlanner.Create(scan.SourceRoot, scan.DestinationRoot, scan.Files, rules,
             scan.OccupiedDestinations, mode, conflictPolicy, clock.UtcNow, cancellationToken);
+        plan = plan with
+        {
+            SourceRootIdentity = scan.SourceRootIdentity,
+            DestinationRootIdentity = scan.DestinationRootIdentity
+        };
         return new PreviewResult(plan, scan.Issues.ToArray());
     }
 }

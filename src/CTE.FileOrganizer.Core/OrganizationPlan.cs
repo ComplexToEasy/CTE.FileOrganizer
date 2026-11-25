@@ -6,6 +6,7 @@ public enum FolderMode { Category, YearMonth, CategoryYearMonth }
 public enum ConflictPolicy { Skip, RenameIncoming }
 public enum PlanStatus { Ready, Unmatched, Conflict, Invalid }
 public enum DestinationOccupancy { Free, Occupied, Unknown }
+public sealed record DirectoryIdentity(string VolumeId, string FileId);
 
 /// <summary>Metadata captured by a future validated scan. No files are read by the planner.</summary>
 public sealed record FileSnapshot(string FullPath, string FileName, string Extension, long SizeBytes,
@@ -15,7 +16,12 @@ public sealed record PlannedOperation(FileSnapshot Source, string? Destination, 
     PlanStatus Status, string Reason);
 
 public sealed record OrganizationPlan(Guid Id, DateTimeOffset CreatedUtc, string SourceRoot,
-    string DestinationRoot, ConflictPolicy ConflictPolicy, IReadOnlyList<PlannedOperation> Operations);
+    string DestinationRoot, ConflictPolicy ConflictPolicy, IReadOnlyList<PlannedOperation> Operations)
+{
+    /// <summary>Handle-derived identities captured during scan; required before execution.</summary>
+    public DirectoryIdentity? SourceRootIdentity { get; init; }
+    public DirectoryIdentity? DestinationRootIdentity { get; init; }
+}
 
 /// <summary>
 /// Builds a preview from an already validated, immutable scan and an occupancy snapshot.

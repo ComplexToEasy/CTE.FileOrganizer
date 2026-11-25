@@ -79,6 +79,9 @@ public class WindowsSafeScanTests
             var scan = await new WindowsSafeScanSource(validator)
                 .ScanAsync(source, destination, recursive: true, progress: null, CancellationToken.None);
             Assert.Equal(2, scan.Files.Count);
+            Assert.NotNull(scan.SourceRootIdentity);
+            Assert.NotNull(scan.DestinationRootIdentity);
+            Assert.Equal(scan.SourceRootIdentity!.VolumeId, scan.DestinationRootIdentity!.VolumeId);
             Assert.Equal(new[] { top, nested }, scan.Files.Select(file => file.FullPath).ToArray());
             Assert.DoesNotContain(scan.Files, file => file.FullPath == existing);
             Assert.Contains(existing, scan.OccupiedDestinations, StringComparer.OrdinalIgnoreCase);

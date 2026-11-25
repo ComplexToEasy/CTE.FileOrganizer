@@ -11,7 +11,11 @@ public class PreviewServiceTests
         var now = new DateTimeOffset(2025, 4, 1, 0, 0, 0, TimeSpan.Zero);
         var file = new FileSnapshot(@"C:\source\note.txt", "note.txt", ".txt", 12, now, "volume", "file");
         var issue = new ScanIssue(@"C:\source\restricted", "Access denied");
-        var scan = new ScanResult(@"C:\source", @"C:\destination", new[] { file }, Array.Empty<string>(), new[] { issue });
+        var scan = new ScanResult(@"C:\source", @"C:\destination", new[] { file }, Array.Empty<string>(), new[] { issue })
+        {
+            SourceRootIdentity = new("volume", "source-id"),
+            DestinationRootIdentity = new("volume", "destination-id")
+        };
         var source = new FakeSource(scan);
         var service = new PreviewService(source, new FakeClock(now));
 
@@ -20,6 +24,8 @@ public class PreviewServiceTests
 
         Assert.Equal(now, result.Plan.CreatedUtc);
         Assert.Equal(@"C:\destination\Documents\note.txt", Assert.Single(result.Plan.Operations).Destination);
+        Assert.Equal(scan.SourceRootIdentity, result.Plan.SourceRootIdentity);
+        Assert.Equal(scan.DestinationRootIdentity, result.Plan.DestinationRootIdentity);
         Assert.Equal(issue, Assert.Single(result.Issues));
         Assert.Equal(1, source.Calls);
     }

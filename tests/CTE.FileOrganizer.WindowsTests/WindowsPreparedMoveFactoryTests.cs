@@ -1,0 +1,105 @@
+using CTE.FileOrganizer.Application;
+using CTE.FileOrganizer.Core;
+using CTE.FileOrganizer.Infrastructure;
+
+namespace CTE.FileOrganizer.WindowsTests;
+
+/// <summary>Moves only synthetic files in isolated fixtures below Public Documents.</summary>
+public sealed class WindowsPreparedMoveFactoryTests
+{
+    [Fact]
+    public async Task Prepares_read_only_then_creates_category_and_moves_without_replacement()
+    {
+        var root = CreateFixture();
+        var sourceRoot = Path.Combine(root, "source");
+        var destinationRoot = Path.Combine(root, "destination");
+        Directory.CreateDirectory(sourceRoot);
+        Directory.CreateDirectory(destinationRoot);
+        var source = Path.Combine(sourceRoot, "photo.jpg");
+        var content = "synthetic image payload";
+        File.WriteAllText(source, content);
+        try
+        {
+            var (plan, operation) = await CreatePlanAsync(sourceRoot, destinationRoot, source);
+            var inspection = new WindowsRootInspection();
+            var factory = new WindowsPreparedMoveFactory(new RootValidator(inspection), inspection);
+
+            await using var prepared = await factory.PrepareAsync(plan, operation, CancellationToken.None);
+            Assert.Equal(PreparedMoveOutcome.Ready, prepared.Outcome);
+            Assert.True(JournalRules.IsSha256(prepared.Sha256));
+            Assert.True(File.Exists(source));
+            Assert.False(Directory.Exists(Path.Combine(destinationRoot, "Images")));
+
+            var outcome = await prepared.CommitAsync(CancellationToken.None);
+
+            var destination = Path.Combine(destinationRoot, "Images", "photo.jpg");
+            Assert.Equal(MoveCommitOutcome.Moved, outcome);
+            Assert.False(File.Exists(source));
+            Assert.Equal(content, File.ReadAllText(destination));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public async Task Execute_time_collision_is_skipped_without_replacing_either_file()
+    {
+        var root = CreateFixture();
+        var sourceRoot = Path.Combine(root, "source");
+        var destinationRoot = Path.Combine(root, "destination");
+        Directory.CreateDirectory(sourceRoot);
+        Directory.CreateDirectory(destinationRoot);
+        var source = Path.Combine(sourceRoot, "photo.jpg");
+        var content = "source payload";
+        File.WriteAllText(source, content);
+        try
+        {
+            var (plan, operation) = await CreatePlanAsync(sourceRoot, destinationRoot, source);
+            var category = Path.Combine(destinationRoot, "Images");
+            Directory.CreateDirectory(category);
+            var destination = Path.Combine(category, "photo.jpg");
+            File.WriteAllText(destination, "existing payload");
+            var inspection = new WindowsRootInspection();
+            var factory = new WindowsPreparedMoveFactory(new RootValidator(inspection), inspection);
+            await using var prepared = await factory.PrepareAsync(plan, operation, CancellationToken.None);
+
+            var outcome = await prepared.CommitAsync(CancellationToken.None);
+
+            Assert.Equal(MoveCommitOutcome.Rejected, outcome);
+            Assert.Equal(content, File.ReadAllText(source));
+            Assert.Equal("existing payload", File.ReadAllText(destination));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private static async Task<(OrganizationPlan Plan, PlannedOperation Operation)> CreatePlanAsync(
+        string sourceRoot, string destinationRoot, string source)
+    {
+        var facts = WindowsFileInspection.Inspect(source);
+        var name = Path.GetFileName(source);
+        var snapshot = new FileSnapshot(source, name, Path.GetExtension(name), facts.Length,
+            facts.LastWriteUtc.ToLocalTime(), facts.VolumeId, facts.FileId);
+        using var fileSystem = new WindowsSafeScanFileSystem();
+        var sourceIdentity = await fileSystem.GetDirectoryIdentityAsync(sourceRoot, CancellationToken.None);
+        var destinationIdentity = await fileSystem.GetDirectoryIdentityAsync(destinationRoot, CancellationToken.None);
+        Assert.NotNull(sourceIdentity);
+        Assert.NotNull(destinationIdentity);
+        var operation = new PlannedOperation(snapshot, Path.Combine(destinationRoot, "Images", name),
+            "Images", PlanStatus.Ready, "Ready for review.");
+        var plan = new OrganizationPlan(Guid.NewGuid(), DateTimeOffset.UtcNow, sourceRoot, destinationRoot,
+            ConflictPolicy.Skip, new[] { operation })
+        {
+            SourceRootIdentity = sourceIdentity,
+            DestinationRootIdentity = destinationIdentity
+        };
+        return (plan, operation);
+    }
+
+    private static string CreateFixture()
+    {
+        var baseRoot = Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments);
+        Assert.False(string.IsNullOrWhiteSpace(baseRoot), "Public Documents is required for isolated fixtures.");
+        var root = Path.Combine(baseRoot, "CTEFileOrganizerTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        return root;
+    }
+}

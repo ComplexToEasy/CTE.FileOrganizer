@@ -22,6 +22,8 @@ public sealed class ReadOnlyScannerTests
         var scanner = new ReadOnlyScanner(new RootValidator(new SafeRoots()), fake, new[] { "Images" });
         var result = await scanner.ScanAsync(root, root, true, null, CancellationToken.None);
         Assert.Single(result.Files);
+        Assert.NotNull(result.SourceRootIdentity);
+        Assert.Equal(result.SourceRootIdentity, result.DestinationRootIdentity);
         Assert.Equal("Reparse point", Assert.Single(result.Issues).Reason);
         Assert.DoesNotContain(root + @"\Images", fake.Visited);
         Assert.DoesNotContain(root + @"\.git", fake.Visited);
@@ -67,6 +69,19 @@ public sealed class ReadOnlyScannerTests
         Assert.Single(result.Issues);
     }
 
+    [Fact]
+    public async Task Missing_root_identity_fails_closed_before_scanning()
+    {
+        const string root = @"C:\work";
+        var fake = new FakeScan { IdentityUnavailable = true };
+        var scanner = new ReadOnlyScanner(new RootValidator(new SafeRoots()), fake, Array.Empty<string>());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            scanner.ScanAsync(root, root, false, null, CancellationToken.None));
+
+        Assert.Empty(fake.Visited);
+    }
+
     private static ScanEntry File(string path, string name) => new(path, name, false, true,
         new FileSnapshot(path, name, ".jpg", 3, DateTimeOffset.UnixEpoch, "volume", "id"), null);
 
@@ -75,6 +90,7 @@ public sealed class ReadOnlyScannerTests
         public Dictionary<string, ScanEntry[]> Entries { get; } = new(StringComparer.OrdinalIgnoreCase);
         public List<string> Visited { get; } = new();
         public string? Unavailable { get; init; }
+        public bool IdentityUnavailable { get; init; }
         public async IAsyncEnumerable<ScanEntry> EnumerateDirectoryAsync(string directory, [EnumeratorCancellation] CancellationToken cancellationToken)
         {
             Visited.Add(directory);
@@ -89,6 +105,8 @@ public sealed class ReadOnlyScannerTests
         }
         public Task<IReadOnlyList<string>> GetOccupiedDestinationsAsync(string destinationRoot, CancellationToken cancellationToken)
             => Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
+        public Task<DirectoryIdentity?> GetDirectoryIdentityAsync(string directory, CancellationToken cancellationToken) =>
+            Task.FromResult<DirectoryIdentity?>(IdentityUnavailable ? null : new("volume", directory));
     }
 
     private sealed class SafeRoots : IRootInspection
