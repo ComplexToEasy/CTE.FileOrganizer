@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using CTE.FileOrganizer.Application;
 using CTE.FileOrganizer.Core;
 using CTE.FileOrganizer.Infrastructure;
@@ -75,6 +76,59 @@ public sealed class WindowsPreparedMoveFactoryTests
             Assert.Equal(MoveCommitOutcome.Rejected, outcome);
             Assert.Equal(content, File.ReadAllText(source));
             Assert.Equal("existing payload", File.ReadAllText(destination));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public async Task A_source_changed_after_scanning_is_rejected_before_destination_creation()
+    {
+        var root = CreateFixture();
+        var sourceRoot = Path.Combine(root, "source");
+        var destinationRoot = Path.Combine(root, "destination");
+        Directory.CreateDirectory(sourceRoot);
+        Directory.CreateDirectory(destinationRoot);
+        var source = Path.Combine(sourceRoot, "photo.jpg");
+        await File.WriteAllTextAsync(source, "original payload");
+        try
+        {
+            var (plan, operation) = await CreatePlanAsync(sourceRoot, destinationRoot, source);
+            await File.AppendAllTextAsync(source, " changed after the scan");
+            var inspection = new WindowsRootInspection();
+            var factory = new WindowsPreparedMoveFactory(new RootValidator(inspection), inspection);
+
+            await Assert.ThrowsAsync<IOException>(() =>
+                factory.PrepareAsync(plan, operation, CancellationToken.None));
+
+            Assert.True(File.Exists(source));
+            Assert.False(Directory.Exists(Path.Combine(destinationRoot, "Images")));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public async Task A_source_locked_after_scanning_is_rejected_before_destination_creation()
+    {
+        var root = CreateFixture();
+        var sourceRoot = Path.Combine(root, "source");
+        var destinationRoot = Path.Combine(root, "destination");
+        Directory.CreateDirectory(sourceRoot);
+        Directory.CreateDirectory(destinationRoot);
+        var source = Path.Combine(sourceRoot, "photo.jpg");
+        await File.WriteAllTextAsync(source, "locked payload");
+        try
+        {
+            var (plan, operation) = await CreatePlanAsync(sourceRoot, destinationRoot, source);
+            var inspection = new WindowsRootInspection();
+            var factory = new WindowsPreparedMoveFactory(new RootValidator(inspection), inspection);
+            using (new FileStream(source, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                await Assert.ThrowsAsync<Win32Exception>(() =>
+                    factory.PrepareAsync(plan, operation, CancellationToken.None));
+            }
+
+            Assert.True(File.Exists(source));
+            Assert.False(Directory.Exists(Path.Combine(destinationRoot, "Images")));
         }
         finally { Directory.Delete(root, recursive: true); }
     }

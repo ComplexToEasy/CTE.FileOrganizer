@@ -77,6 +77,7 @@ public sealed class OrganizerViewModel(RootValidator validator, PreviewService p
 
     private string source = string.Empty, destination = string.Empty;
     private string status = "Choose source and destination folders to check them.";
+    private string recoveryNotice = string.Empty;
     private string summary = string.Empty;
     private string recoveryNotice = string.Empty;
     private bool isBusy, recursive = true;

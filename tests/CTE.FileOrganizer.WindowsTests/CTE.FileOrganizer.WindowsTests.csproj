@@ -19,6 +19,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\CTE.FileOrganizer.Infrastructure\CTE.FileOrganizer.Infrastructure.csproj" />
+    <ProjectReference Include="..\CTE.FileOrganizer.LeaseProbe\CTE.FileOrganizer.LeaseProbe.csproj"
+                      ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

@@ -35,8 +35,10 @@ its contracts without wiring a mover, executor, recovery service or UI action.
 ## Consequences
 
 - Execution still has no production caller and remains disabled.
-- A single-instance execution/undo lease, content hashing, the validated move service, startup
-  reconciliation, history UI, CSV export and undo remain unimplemented.
+- `IJournalHistoryReader` now provides read-only run summaries for the local history window; it
+  does not change records.
+- History CSV export is opt-in and only writes a new file (`FileMode.CreateNew`); it never
+  overwrites and does not modify the journal. Undo and execution UI remain unimplemented.
 - The journal is tested against isolated temporary databases, not against the final Windows
   installation path or a crash-injected process.
 - A future executor must persist `Pending`, perform the guarded move, verify the result, then

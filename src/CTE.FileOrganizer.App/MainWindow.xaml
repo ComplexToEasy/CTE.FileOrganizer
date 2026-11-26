@@ -8,6 +8,11 @@
     <DockPanel Margin="24">
         <StackPanel DockPanel.Dock="Top">
             <TextBlock Text="CTE File Organizer" FontSize="26" FontWeight="SemiBold" />
+            <Border Background="#FFF4CE" BorderBrush="#E0B000" BorderThickness="1" CornerRadius="4"
+                    Padding="12,8" Margin="0,12,0,0" AutomationProperties.Name="Recovery notice"
+                    Visibility="{Binding HasRecoveryNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock Text="{Binding RecoveryNotice}" TextWrapping="Wrap" />
+            </Border>
             <TextBlock Margin="0,4,0,12" TextWrapping="Wrap" Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
                        Text="Scan a folder and preview how files can be organized by category or date, without changing anything." />
             <Border Margin="0,0,0,12" Padding="10,8" Background="#FFFDF3CD" BorderBrush="#FFE0C060" BorderThickness="1"
@@ -39,6 +44,7 @@
                 <Button Content="Check folders" IsEnabled="{Binding CanCheck}" Click="CheckFolders_Click" Padding="16,8" Margin="0,0,12,0" />
                 <Button Content="Scan &amp; Preview" IsEnabled="{Binding CanScan}" Click="Scan_Click" Padding="16,8" />
                 <Button Content="Cancel" IsEnabled="{Binding CanCancel}" Click="Cancel_Click" Padding="16,8" Margin="12,0,0,0" />
+                <Button Content="History" Click="History_Click" Padding="16,8" Margin="12,0,0,0" AutomationProperties.Name="Open history" />
                 <Button Content="Organize files" IsEnabled="False" Padding="16,8" Margin="12,0,0,0" ToolTip="Execution is not implemented in this build." />
             </StackPanel>
 

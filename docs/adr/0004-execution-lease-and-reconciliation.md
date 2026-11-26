@@ -40,8 +40,8 @@ move during reconciliation, and an uncertain result must never be recorded as su
 
 ## Consequences
 
-- The lease and reconciliation service have no production caller yet; the app is not wired to the
-  journal and execution remains disabled.
+- The lease and reconciliation service are now called at startup by `StartupRecoveryService` (ADR
+  0010); no executor is registered and execution remains disabled.
 - Reconciliation writes only to the journal. A journal failure propagates as
   `JournalUnavailableException` after any earlier writes have committed, leaving the run unfinished
   and therefore still visible on the next startup.
