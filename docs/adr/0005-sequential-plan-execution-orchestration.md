@@ -25,13 +25,15 @@ path resolver or executor.
 4. The executor persists Pending before calling `CommitAsync`. A verified move is recorded Completed
    with its SHA-256. A safe rejection is Skipped. An exception after Pending or an uncertain move is
    marked Ambiguous and the run becomes RecoveryRequired; processing stops. Journal failures
-   propagate and prevent the batch from continuing.
+   propagate and prevent the batch from continuing. `Completed` means the batch finished with no
+   unresolved operations; it does not mean every file moved, so callers must use the report counts.
 5. The application service is not registered in the WPF composition root and no implementation of
    `IPreparedMoveFactory` exists. This orchestration therefore cannot currently mutate files.
 
 ## Consequences and remaining work
 
 - The contract makes the required ordering testable, but it does not prove Windows path safety.
+- Root identity changes now stop the batch through `ReviewedRootChangedException`; see ADR 0010.
 - Root identities are captured from no-follow handles by the scan. A platform adapter must compare
   those identities against the handles it uses at execution time.
 - Implement and independently test the Windows adapter before registration or enabling UI execution.

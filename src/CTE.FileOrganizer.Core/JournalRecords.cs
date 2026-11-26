@@ -42,6 +42,9 @@ public static class JournalErrorCodes
 {
     /// <summary>A run still has pending or ambiguous operations and requires manual inspection.</summary>
     public const int RecoveryIncomplete = 1;
+
+    /// <summary>A reviewed root or ancestor changed, so the batch stopped before the next move.</summary>
+    public const int ScopeChanged = 2;
 }
 
 /// <summary>Validation and legal transitions shared by journal implementations and callers.</summary>

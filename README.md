@@ -7,7 +7,7 @@ Read AGENTS.md first, then docs in numeric order. These are proposed requirement
 ## Documents
 - AGENTS.md — mandatory instructions for coding agents
 - docs/01-PRD.md — product requirements, features and boundaries
-(dont check this doc) - docs/02-SAFETY.md — file-operation rules and recovery
+- docs/02-SAFETY.md — file-operation rules and recovery
 - docs/03-ARCHITECTURE.md — technology, structure and contracts
 - docs/04-UX.md — screens, design and accessibility
 - docs/05-TESTING.md — acceptance criteria and release gates

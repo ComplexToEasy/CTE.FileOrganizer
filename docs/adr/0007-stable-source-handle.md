@@ -32,3 +32,8 @@ hash verification.
   substitution-race tests and crash recovery tests remain outstanding.
 - The directory-handle sharing behavior has a synthetic Windows test but has not been run in this
   host.
+
+## Verification update (2026-11-26)
+
+The synthetic write-sharing and hard-link tests now pass on Windows x64 build 26200. They remain
+isolated fixtures; no release-gate NTFS race test has been performed.

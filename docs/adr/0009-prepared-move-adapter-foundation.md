@@ -34,3 +34,11 @@ write-denying source opens, handle-relative destination directory creation, and 
   processes, and real Windows 11 NTFS behavior still require runtime testing.
 - The UI remains preview-only; history, user-facing progress, recovery integration and undo remain
   outstanding.
+
+## Verification update (2026-11-26)
+
+The isolated Windows fixtures for this adapter were executed on Windows x64 build 26200 with .NET
+SDK 11.0.100. Both pass after correcting the fixtures to dispose the prepared move before reading
+the files: the adapter deliberately retains the source handle with delete access and write-sharing
+denied until disposal, which also blocks an ordinary reader. No production path, crash injection or
+race test was performed, so the class remains unregistered and execution remains disabled.

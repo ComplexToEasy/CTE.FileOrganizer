@@ -35,3 +35,9 @@ identity, and keep ancestor directories stable while the move is prepared and co
   journaled, then open/hash the source and invoke the no-replace mover while retaining both chains.
 - This primitive is not wired to the app. It is not a security boundary against a malicious
   administrator and needs race testing on Windows NTFS before execution can be enabled.
+
+## Verification update (2026-11-26)
+
+The anchor-replacement, parent-rename-blocking and permitted-child-creation fixtures now pass on
+Windows x64 build 26200. The anchor-replacement fixture now asserts the dedicated
+`ReviewedRootChangedException` (ADR 0010). Race behavior remains unverified.

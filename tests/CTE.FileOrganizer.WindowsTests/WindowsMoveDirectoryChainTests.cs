@@ -1,3 +1,4 @@
+using CTE.FileOrganizer.Application;
 using CTE.FileOrganizer.Infrastructure;
 
 namespace CTE.FileOrganizer.WindowsTests;
@@ -45,7 +46,7 @@ public sealed class WindowsMoveDirectoryChainTests
             Directory.Move(anchor, moved);
             Directory.CreateDirectory(target);
 
-            await Assert.ThrowsAsync<IOException>(() => WindowsMoveDirectoryChain.OpenAsync(anchor,
+            await Assert.ThrowsAsync<ReviewedRootChangedException>(() => WindowsMoveDirectoryChain.OpenAsync(anchor,
                 identity!, target, cancellationToken: CancellationToken.None));
         }
         finally

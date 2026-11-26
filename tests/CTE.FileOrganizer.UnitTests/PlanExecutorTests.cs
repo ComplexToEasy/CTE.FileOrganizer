@@ -136,6 +136,177 @@ public sealed class PlanExecutorTests
         Assert.Empty(events);
     }
 
+    [Fact]
+    public async Task Prepare_time_root_change_stops_the_batch_without_journaling_an_operation()
+    {
+        var events = new List<string>();
+        var journal = new FakeJournal(events);
+        var leases = new FakeLeaseProvider(events, available: true);
+        var factory = new FakeMoveFactory(events, _ => new TestPreparedMove(events, MoveCommitOutcome.Moved))
+        {
+            ThrowOnPrepare = _ => new ReviewedRootChangedException("Synthetic root change.")
+        };
+        var (review, revision) = CreateReview(operationCount: 2);
+
+        var report = await new PlanExecutor(journal, leases, factory).ExecuteAsync(review,
+            revision, true, null, CancellationToken.None);
+
+        Assert.Equal(JournalRunStatus.Failed, report.Status);
+        Assert.True(report.RootChanged);
+        Assert.False(report.RecoveryRequired);
+        Assert.Equal(1, factory.PrepareCount);
+        Assert.Empty(journal.Operations);
+        Assert.DoesNotContain("pending", events);
+        Assert.DoesNotContain("commit", events);
+        Assert.Contains("lease:released", events);
+        Assert.Equal(JournalErrorCodes.ScopeChanged, journal.LastRun?.ErrorCode);
+    }
+
+    [Fact]
+    public async Task Commit_time_root_change_records_not_executed_and_stops_the_batch()
+    {
+        var events = new List<string>();
+        var journal = new FakeJournal(events);
+        var leases = new FakeLeaseProvider(events, available: true);
+        var factory = new FakeMoveFactory(events, _ => new TestPreparedMove(events,
+            MoveCommitOutcome.Moved,
+            commitError: new ReviewedRootChangedException("Synthetic root change.")));
+        var (review, revision) = CreateReview(operationCount: 2);
+
+        var report = await new PlanExecutor(journal, leases, factory).ExecuteAsync(review,
+            revision, true, null, CancellationToken.None);
+
+        Assert.Equal(JournalRunStatus.Failed, report.Status);
+        Assert.True(report.RootChanged);
+        Assert.Equal(1, factory.PrepareCount);
+        var operation = Assert.Single(journal.Operations.Values);
+        Assert.Equal(JournalOperationStatus.NotExecuted, operation.Status);
+        Assert.Equal(JournalErrorCodes.ScopeChanged, operation.ErrorCode);
+        Assert.Equal(JournalErrorCodes.ScopeChanged, journal.LastRun?.ErrorCode);
+        Assert.Contains("lease:released", events);
+    }
+
+    [Fact]
+    public async Task Safe_rejection_is_skipped_and_the_batch_continues()
+    {
+        var events = new List<string>();
+        var journal = new FakeJournal(events);
+        var leases = new FakeLeaseProvider(events, available: true);
+        var factory = new FakeMoveFactory(events, count => new TestPreparedMove(events,
+            count == 1 ? MoveCommitOutcome.Rejected : MoveCommitOutcome.Moved));
+        var (review, revision) = CreateReview(operationCount: 2);
+
+        var report = await new PlanExecutor(journal, leases, factory).ExecuteAsync(review,
+            revision, true, null, CancellationToken.None);
+
+        Assert.Equal(JournalRunStatus.Completed, report.Status);
+        Assert.Equal(1, report.Skipped);
+        Assert.Equal(1, report.Moved);
+        Assert.Equal(0, report.Failed);
+        Assert.Equal(2, factory.PrepareCount);
+        Assert.Equal(2, journal.Operations.Count);
+    }
+
+    [Fact]
+    public async Task Invalid_prepared_hash_is_failed_without_committing()
+    {
+        var events = new List<string>();
+        var journal = new FakeJournal(events);
+        var leases = new FakeLeaseProvider(events, available: true);
+        var factory = new FakeMoveFactory(events, _ => new TestPreparedMove(events,
+            MoveCommitOutcome.Moved, sha256: "not-a-hash"));
+        var (review, revision) = CreateReview();
+
+        var report = await new PlanExecutor(journal, leases, factory).ExecuteAsync(review,
+            revision, true, null, CancellationToken.None);
+
+        Assert.Equal(JournalRunStatus.Failed, report.Status);
+        Assert.Equal(1, report.Failed);
+        Assert.Equal(JournalOperationStatus.Failed,
+            Assert.Single(journal.Operations.Values).Status);
+        Assert.DoesNotContain("commit", events);
+    }
+
+    [Fact]
+    public async Task Journal_failure_while_appending_pending_stops_before_commit()
+    {
+        var events = new List<string>();
+        var journal = new FakeJournal(events)
+        {
+            ThrowOnAppend = new JournalUnavailableException("Synthetic journal failure.")
+        };
+        var leases = new FakeLeaseProvider(events, available: true);
+        var factory = new FakeMoveFactory(events, _ => new TestPreparedMove(events, MoveCommitOutcome.Moved));
+        var (review, revision) = CreateReview(operationCount: 2);
+
+        await Assert.ThrowsAsync<JournalUnavailableException>(() => new PlanExecutor(journal, leases, factory)
+            .ExecuteAsync(review, revision, true, null, CancellationToken.None));
+
+        Assert.Equal(1, factory.PrepareCount);
+        Assert.DoesNotContain("commit", events);
+        Assert.DoesNotContain("run:Completed", events);
+        Assert.Contains("lease:released", events);
+    }
+
+    [Fact]
+    public async Task Journal_failure_while_marking_stops_the_batch_and_skips_finalization()
+    {
+        var events = new List<string>();
+        var journal = new FakeJournal(events)
+        {
+            ThrowOnMarkOperation = new JournalUnavailableException("Synthetic journal failure.")
+        };
+        var leases = new FakeLeaseProvider(events, available: true);
+        var factory = new FakeMoveFactory(events, _ => new TestPreparedMove(events, MoveCommitOutcome.Moved));
+        var (review, revision) = CreateReview(operationCount: 2);
+
+        await Assert.ThrowsAsync<JournalUnavailableException>(() => new PlanExecutor(journal, leases, factory)
+            .ExecuteAsync(review, revision, true, null, CancellationToken.None));
+
+        Assert.Equal(1, factory.PrepareCount);
+        Assert.Single(journal.Operations);
+        Assert.DoesNotContain("run:Completed", events);
+        Assert.DoesNotContain("run:RecoveryRequired", events);
+        Assert.Contains("lease:released", events);
+    }
+
+    [Fact]
+    public async Task All_skipped_operations_finish_the_run_without_claiming_moves()
+    {
+        var events = new List<string>();
+        var journal = new FakeJournal(events);
+        var leases = new FakeLeaseProvider(events, available: true);
+        var factory = new FakeMoveFactory(events, _ => new TestPreparedMove(events, MoveCommitOutcome.Rejected));
+        var (review, revision) = CreateReview(operationCount: 2);
+
+        var report = await new PlanExecutor(journal, leases, factory).ExecuteAsync(review,
+            revision, true, null, CancellationToken.None);
+
+        Assert.Equal(JournalRunStatus.Completed, report.Status);
+        Assert.Equal(0, report.Moved);
+        Assert.Equal(2, report.Skipped);
+        Assert.All(journal.Operations.Values,
+            operation => Assert.Equal(JournalOperationStatus.Skipped, operation.Status));
+    }
+
+    [Fact]
+    public async Task Pre_cancelled_token_stops_before_the_lease_and_journal()
+    {
+        var events = new List<string>();
+        var journal = new FakeJournal(events);
+        var leases = new FakeLeaseProvider(events, available: true);
+        var factory = new FakeMoveFactory(events, _ => new TestPreparedMove(events, MoveCommitOutcome.Moved));
+        var (review, revision) = CreateReview();
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => new PlanExecutor(journal, leases, factory)
+            .ExecuteAsync(review, revision, true, null, cancellation.Token));
+
+        Assert.Empty(events);
+        Assert.Equal(0, factory.PrepareCount);
+    }
+
     private static (PlanReview Review, Guid Revision) CreateReview(int operationCount = 1)
     {
         var operations = Enumerable.Range(0, operationCount).Select(index =>
@@ -175,25 +346,30 @@ public sealed class PlanExecutorTests
     private sealed class FakeMoveFactory(List<string> events, Func<int, IPreparedMove> create) : IPreparedMoveFactory
     {
         public int PrepareCount { get; private set; }
+        public Func<int, Exception>? ThrowOnPrepare { get; init; }
         public Task<IPreparedMove> PrepareAsync(OrganizationPlan plan, PlannedOperation operation,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             events.Add("prepare");
-            return Task.FromResult(create(++PrepareCount));
+            var count = ++PrepareCount;
+            var error = ThrowOnPrepare?.Invoke(count);
+            if (error is not null) throw error;
+            return Task.FromResult(create(count));
         }
     }
 
     private sealed class TestPreparedMove(List<string> events, MoveCommitOutcome outcome,
-        Action? onCommit = null) : IPreparedMove
+        Action? onCommit = null, string? sha256 = null, Exception? commitError = null) : IPreparedMove
     {
         public PreparedMoveOutcome Outcome => PreparedMoveOutcome.Ready;
         public string Reason => string.Empty;
-        public string? Sha256 => new string('a', 64);
+        public string? Sha256 => sha256 ?? new string('a', 64);
         public Task<MoveCommitOutcome> CommitAsync(CancellationToken cancellationToken)
         {
             events.Add("commit");
             onCommit?.Invoke();
+            if (commitError is not null) throw commitError;
             return Task.FromResult(outcome);
         }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
@@ -204,6 +380,10 @@ public sealed class PlanExecutorTests
         private int sequence;
         public List<string> Events => events;
         public Dictionary<Guid, JournalOperation> Operations { get; } = [];
+        public Exception? ThrowOnBegin { get; set; }
+        public Exception? ThrowOnAppend { get; set; }
+        public Exception? ThrowOnMarkOperation { get; set; }
+        public JournalRun? LastRun { get; private set; }
 
         public Task InitializeAsync(CancellationToken cancellationToken)
         {
@@ -214,6 +394,7 @@ public sealed class PlanExecutorTests
         public Task<JournalRun> BeginRunAsync(NewJournalRun run, CancellationToken cancellationToken)
         {
             events.Add("begin");
+            if (ThrowOnBegin is not null) throw ThrowOnBegin;
             return Task.FromResult(new JournalRun(run.RunId, run.SourceRoot, run.DestinationRoot,
                 run.ConflictPolicy, JournalRunStatus.Running, Now, Now, null, null));
         }
@@ -222,6 +403,7 @@ public sealed class PlanExecutorTests
             CancellationToken cancellationToken)
         {
             events.Add("pending");
+            if (ThrowOnAppend is not null) throw ThrowOnAppend;
             var record = new JournalOperation(operation.OperationId, operation.RunId, ++sequence,
                 operation.OriginalPath, operation.DestinationPath, operation.SourceVolumeId,
                 operation.SourceFileId, operation.SourceLength, operation.SourceLastWriteUtc, null,
@@ -234,6 +416,7 @@ public sealed class PlanExecutorTests
             string? sha256, int? errorCode, string? errorMessage, CancellationToken cancellationToken)
         {
             events.Add($"operation:{status}");
+            if (ThrowOnMarkOperation is not null) throw ThrowOnMarkOperation;
             var updated = Operations[operationId] with
             {
                 Status = status, Sha256 = sha256, ErrorCode = errorCode, ErrorMessage = errorMessage
@@ -246,8 +429,9 @@ public sealed class PlanExecutorTests
             string? errorMessage, CancellationToken cancellationToken)
         {
             events.Add($"run:{status}");
-            return Task.FromResult(new JournalRun(runId, @"C:\source", @"C:\destination",
-                ConflictPolicy.Skip, status, Now, Now, errorCode, errorMessage));
+            LastRun = new JournalRun(runId, @"C:\source", @"C:\destination",
+                ConflictPolicy.Skip, status, Now, Now, errorCode, errorMessage);
+            return Task.FromResult(LastRun);
         }
 
         public Task<JournalRun?> GetRunAsync(Guid runId, CancellationToken cancellationToken) =>

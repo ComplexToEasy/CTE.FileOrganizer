@@ -19,17 +19,31 @@ public sealed class WindowsPreparedMoveFactory(RootValidator rootValidator, IRoo
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(operation);
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         if (plan.SourceRootIdentity is null || plan.DestinationRootIdentity is null ||
             operation.Status != PlanStatus.Ready || string.IsNullOrWhiteSpace(operation.Destination))
             throw new InvalidOperationException("The reviewed operation is missing required safety data.");
 
-        var validation = await rootValidator.ValidateAsync(plan.SourceRoot, plan.DestinationRoot, cancellationToken)
-            .ConfigureAwait(false);
-        if (!validation.IsValid || validation.VolumeIdentity is null)
-            throw new IOException("The reviewed roots no longer pass safety checks.");
-        var protectedLocations = await inspection.GetProtectedLocationsAsync(cancellationToken).ConfigureAwait(false);
-        if (protectedLocations is null || protectedLocations.Subtrees.Count == 0 || protectedLocations.ExactRoots.Count == 0)
-            throw new IOException("Protected destination paths could not be verified.");
+        RootValidationResult validation;
+        ProtectedLocations protectedLocations;
+        try
+        {
+            validation = await rootValidator.ValidateAsync(plan.SourceRoot, plan.DestinationRoot, cancellationToken)
+                .ConfigureAwait(false);
+            if (!validation.IsValid || validation.VolumeIdentity is null)
+                throw new ReviewedRootChangedException("The reviewed roots no longer pass safety checks.");
+            protectedLocations = await inspection.GetProtectedLocationsAsync(cancellationToken).ConfigureAwait(false)
+                ?? throw new ReviewedRootChangedException("Protected destination paths could not be verified.");
+            if (protectedLocations.Subtrees.Count == 0 || protectedLocations.ExactRoots.Count == 0)
+                throw new ReviewedRootChangedException("Protected destination paths could not be verified.");
+        }
+        catch (ReviewedRootChangedException) { throw; }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) when (ex is IOException or Win32Exception or UnauthorizedAccessException or
+                                   NotSupportedException or System.Security.SecurityException)
+        {
+            throw new ReviewedRootChangedException("The reviewed roots could not be revalidated.", ex);
+        }
         var protectedSubtrees = NormalizeProtectedSubtrees(protectedLocations.Subtrees);
         var protectedExactRoots = NormalizeProtectedSubtrees(protectedLocations.ExactRoots);
         var sourceParentPath = Path.GetDirectoryName(operation.Source.FullPath);
@@ -43,13 +57,24 @@ public sealed class WindowsPreparedMoveFactory(RootValidator rootValidator, IRoo
         FileStream? sourceStream = null;
         try
         {
-            sourceChain = await WindowsMoveDirectoryChain.OpenAsync(plan.SourceRoot,
-                plan.SourceRootIdentity, sourceParentPath, inspection, cancellationToken).ConfigureAwait(false);
-            destinationChain = await WindowsMoveDirectoryChain.OpenAsync(plan.DestinationRoot,
-                plan.DestinationRootIdentity, plan.DestinationRoot, inspection, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                sourceChain = await WindowsMoveDirectoryChain.OpenAsync(plan.SourceRoot,
+                    plan.SourceRootIdentity, sourceParentPath, inspection, cancellationToken).ConfigureAwait(false);
+                destinationChain = await WindowsMoveDirectoryChain.OpenAsync(plan.DestinationRoot,
+                    plan.DestinationRootIdentity, plan.DestinationRoot, inspection, cancellationToken).ConfigureAwait(false);
+            }
+            catch (ReviewedRootChangedException) { throw; }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) when (ex is IOException or Win32Exception or UnauthorizedAccessException or
+                                       NotSupportedException or System.Security.SecurityException)
+            {
+                throw new ReviewedRootChangedException(
+                    "A reviewed root or ancestor could not be revalidated.", ex);
+            }
             if (!string.Equals(plan.SourceRootIdentity.VolumeId, validation.VolumeIdentity, StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(plan.DestinationRootIdentity.VolumeId, validation.VolumeIdentity, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("The reviewed roots changed volume.");
+                throw new ReviewedRootChangedException("The reviewed roots changed volume.");
 
             sourceHandle = WindowsRelativeOpen.OpenFileForMove(sourceChain.Leaf, operation.Source.FileName);
             var before = WindowsFileInspection.Inspect(sourceHandle);
@@ -116,6 +141,7 @@ public sealed class WindowsPreparedMoveFactory(RootValidator rootValidator, IRoo
                     ? MoveCommitOutcome.Moved
                     : MoveCommitOutcome.Uncertain;
             }
+            catch (ReviewedRootChangedException) when (!moveAttempted) { throw; }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 return MoveCommitOutcome.Rejected;
@@ -182,10 +208,11 @@ public sealed class WindowsPreparedMoveFactory(RootValidator rootValidator, IRoo
             var facts = WindowsDirectoryInspection.Inspect(handle);
             if (facts.Exists != true || facts.IsDirectory != true || facts.IsReparsePoint != false ||
                 facts.IsHiddenOrSystem != false || facts.IsCloudOrSync != false || facts.IsCaseSensitive != false)
-                throw new IOException("A destination directory is unsafe or could not be verified.");
+                throw new ReviewedRootChangedException(
+                    "A destination directory is unsafe or could not be verified.");
             var identity = WindowsFileInspection.Inspect(handle);
             if (!string.Equals(identity.VolumeId, volume, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("A destination directory changed volume.");
+                throw new ReviewedRootChangedException("A destination directory changed volume.");
             if (string.IsNullOrWhiteSpace(path)) throw new IOException("A destination directory path is invalid.");
         }
     }

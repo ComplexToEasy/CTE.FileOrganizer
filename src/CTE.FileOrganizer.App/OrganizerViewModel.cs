@@ -78,6 +78,7 @@ public sealed class OrganizerViewModel(RootValidator validator, PreviewService p
     private string source = string.Empty, destination = string.Empty;
     private string status = "Choose source and destination folders to check them.";
     private string summary = string.Empty;
+    private string recoveryNotice = string.Empty;
     private bool isBusy, recursive = true;
     private FolderMode selectedMode = FolderMode.Category;
     private ConflictPolicy selectedConflict = ConflictPolicy.Skip;
@@ -132,6 +133,23 @@ public sealed class OrganizerViewModel(RootValidator validator, PreviewService p
         get => summary;
         private set { if (summary == value) return; summary = value; Changed(); }
     }
+
+    /// <summary>A path-free startup recovery message. Empty when no unfinished run was found.</summary>
+    public string RecoveryNotice
+    {
+        get => recoveryNotice;
+        private set
+        {
+            if (recoveryNotice == value) return;
+            recoveryNotice = value;
+            Changed();
+            Changed(nameof(HasRecoveryNotice));
+        }
+    }
+
+    public bool HasRecoveryNotice => !string.IsNullOrWhiteSpace(RecoveryNotice);
+
+    public void SetRecoveryNotice(string notice) => RecoveryNotice = notice;
 
     public bool IsBusy
     {

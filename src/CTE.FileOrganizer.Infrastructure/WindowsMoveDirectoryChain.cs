@@ -47,18 +47,18 @@ public sealed class WindowsMoveDirectoryChain : IDisposable
             throw new IOException("The target directory is outside the reviewed root.");
         if (string.IsNullOrWhiteSpace(expectedAnchorIdentity.VolumeId) ||
             string.IsNullOrWhiteSpace(expectedAnchorIdentity.FileId))
-            throw new IOException("The reviewed root identity is invalid.");
+            throw new ReviewedRootChangedException("The reviewed root identity is invalid.");
 
         var rootInspection = inspection ?? new WindowsRootInspection();
         var protectedLocations = await rootInspection.GetProtectedLocationsAsync(cancellationToken)
             .ConfigureAwait(false);
         if (protectedLocations is null || protectedLocations.Subtrees.Count == 0 ||
             protectedLocations.ExactRoots.Count == 0)
-            throw new IOException("Protected path information could not be verified.");
+            throw new ReviewedRootChangedException("Protected path information could not be verified.");
         var subtrees = NormalizeProtected(protectedLocations.Subtrees);
         var exactRoots = NormalizeProtected(protectedLocations.ExactRoots);
         if (exactRoots.Any(path => string.Equals(path, target, StringComparison.OrdinalIgnoreCase)))
-            throw new IOException("The target directory is a protected root.");
+            throw new ReviewedRootChangedException("The target directory is a protected root.");
 
         cancellationToken.ThrowIfCancellationRequested();
         var handles = new List<SafeFileHandle>();
@@ -67,7 +67,7 @@ public sealed class WindowsMoveDirectoryChain : IDisposable
             var driveRoot = target[..3];
             var volume = WindowsRootInspection.GetVolumeIdentity(driveRoot);
             if (!string.Equals(volume, expectedAnchorIdentity.VolumeId, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("The target is not on the reviewed volume.");
+                throw new ReviewedRootChangedException("The target is not on the reviewed volume.");
             var currentHandle = OpenDriveRoot(driveRoot);
             handles.Add(currentHandle);
             VerifyDirectory(currentHandle, driveRoot, volume, subtrees, isDriveRoot: true);
@@ -91,11 +91,11 @@ public sealed class WindowsMoveDirectoryChain : IDisposable
                     var identity = WindowsFileInspection.Inspect(child);
                     if (!string.Equals(identity.VolumeId, expectedAnchorIdentity.VolumeId, StringComparison.OrdinalIgnoreCase) ||
                         !string.Equals(identity.FileId, expectedAnchorIdentity.FileId, StringComparison.OrdinalIgnoreCase))
-                        throw new IOException("The selected root changed since scanning.");
+                        throw new ReviewedRootChangedException("The selected root changed since scanning.");
                     anchorSeen = true;
                 }
             }
-            if (!anchorSeen) throw new IOException("The target path did not pass through the reviewed root.");
+            if (!anchorSeen) throw new ReviewedRootChangedException("The target path did not pass through the reviewed root.");
             return new(target, expectedAnchorIdentity, handles);
         }
         catch
@@ -120,14 +120,14 @@ public sealed class WindowsMoveDirectoryChain : IDisposable
         if (facts.Exists != true || facts.IsDirectory != true || facts.IsReparsePoint != false ||
             facts.IsCloudOrSync != false || facts.IsCaseSensitive != false ||
             (!isDriveRoot && facts.IsHiddenOrSystem != false))
-            throw new IOException("An ancestor is excluded or its properties could not be verified.");
+            throw new ReviewedRootChangedException("An ancestor is excluded or its properties could not be verified.");
         if (!isDriveRoot && protectedSubtrees.Any(root => WindowsPathPolicy.IsSameOrDescendant(path, root)))
-            throw new IOException("The target is within a protected location.");
+            throw new ReviewedRootChangedException("The target is within a protected location.");
         if (!isDriveRoot)
         {
             var identity = WindowsFileInspection.Inspect(handle);
             if (!string.Equals(identity.VolumeId, volume, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("An ancestor changed volume during path opening.");
+                throw new ReviewedRootChangedException("An ancestor changed volume during path opening.");
         }
     }
 
@@ -137,7 +137,7 @@ public sealed class WindowsMoveDirectoryChain : IDisposable
         foreach (var path in paths)
         {
             if (!WindowsPathPolicy.TryNormalize(path, out var value))
-                throw new IOException("Protected path information is invalid.");
+                throw new ReviewedRootChangedException("Protected path information is invalid.");
             normalized.Add(value);
         }
         return normalized.ToArray();

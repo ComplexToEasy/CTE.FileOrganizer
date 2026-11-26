@@ -5,6 +5,14 @@ namespace CTE.FileOrganizer.Application;
 public enum PreparedMoveOutcome { Ready, Rejected }
 public enum MoveCommitOutcome { Moved, Rejected, Uncertain }
 
+/// <summary>
+/// The reviewed source or destination root, or a verified ancestor, is no longer the object that was
+/// scanned. Executors must stop the whole batch. Adapters may throw this only before any mutation;
+/// after a rename has begun they must report <see cref="MoveCommitOutcome.Uncertain"/> instead.
+/// </summary>
+public sealed class ReviewedRootChangedException(string message, Exception? innerException = null)
+    : IOException(message, innerException);
+
 /// <summary>A stable, read-only verified source prepared for one reviewed destination.</summary>
 public interface IPreparedMove : IAsyncDisposable
 {
@@ -29,7 +37,11 @@ public sealed record ExecutionProgress(int Completed, int Total, int Moved, int 
     string? CurrentFile);
 
 public sealed record ExecutionReport(Guid? RunId, JournalRunStatus? Status, int Moved, int Skipped,
-    int Failed, bool RecoveryRequired, bool Cancelled);
+    int Failed, bool RecoveryRequired, bool Cancelled)
+{
+    /// <summary>True when a reviewed root or ancestor changed and the batch stopped before the next move.</summary>
+    public bool RootChanged { get; init; }
+}
 
 /// <summary>Sequential journal-first execution for a fresh, explicitly confirmed reviewed plan.</summary>
 public sealed class PlanExecutor(IOperationJournal journal, IExecutionLeaseProvider leases,
@@ -69,6 +81,7 @@ public sealed class PlanExecutor(IOperationJournal journal, IExecutionLeaseProvi
         var completed = 0;
         var recovery = false;
         var cancelled = false;
+        var rootChanged = false;
         foreach (var operation in selected)
         {
             if (cancellationToken.IsCancellationRequested) { cancelled = true; break; }
@@ -120,6 +133,22 @@ public sealed class PlanExecutor(IOperationJournal journal, IExecutionLeaseProvi
                 break;
             }
             catch (JournalUnavailableException) { throw; }
+            catch (ReviewedRootChangedException)
+            {
+                // Adapters must only raise this before a mutation begins, so a journaled operation
+                // was not executed. Stop the batch instead of failing every remaining file.
+                if (pending is null)
+                {
+                    rootChanged = true;
+                    break;
+                }
+                await journal.MarkOperationAsync(pending.OperationId, JournalOperationStatus.NotExecuted,
+                    null, JournalErrorCodes.ScopeChanged,
+                    "The reviewed roots changed; the batch was stopped before the move.",
+                    CancellationToken.None).ConfigureAwait(false);
+                rootChanged = true;
+                break;
+            }
             catch (Exception)
             {
                 if (pending is null)
@@ -146,18 +175,23 @@ public sealed class PlanExecutor(IOperationJournal journal, IExecutionLeaseProvi
             }
             completed++;
             progress?.Report(new(completed, selected.Length, moved, skipped, failed, source.FileName));
-            if (recovery) break;
+            if (recovery || rootChanged) break;
         }
 
         var status = recovery ? JournalRunStatus.RecoveryRequired
+            : rootChanged ? JournalRunStatus.Failed
             : cancelled ? JournalRunStatus.Cancelled
             : failed > 0 && moved == 0 ? JournalRunStatus.Failed
             : JournalRunStatus.Completed;
-        await journal.MarkRunAsync(runId, status,
-            recovery ? JournalErrorCodes.RecoveryIncomplete : null,
-            recovery ? "Manual recovery is required before another execution." : null,
+        int? errorCode = recovery ? JournalErrorCodes.RecoveryIncomplete
+            : rootChanged ? JournalErrorCodes.ScopeChanged
+            : null;
+        var errorMessage = recovery ? "Manual recovery is required before another execution."
+            : rootChanged ? "The reviewed roots changed; the batch was stopped before the next move."
+            : null;
+        await journal.MarkRunAsync(runId, status, errorCode, errorMessage,
             CancellationToken.None).ConfigureAwait(false);
-        return new(runId, status, moved, skipped, failed, recovery, cancelled);
+        return new(runId, status, moved, skipped, failed, recovery, cancelled) { RootChanged = rootChanged };
     }
 
     private static bool ValidIdentity(DirectoryIdentity? identity) =>

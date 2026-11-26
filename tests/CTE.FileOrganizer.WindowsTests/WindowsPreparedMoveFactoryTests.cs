@@ -24,14 +24,19 @@ public sealed class WindowsPreparedMoveFactoryTests
             var inspection = new WindowsRootInspection();
             var factory = new WindowsPreparedMoveFactory(new RootValidator(inspection), inspection);
 
-            await using var prepared = await factory.PrepareAsync(plan, operation, CancellationToken.None);
-            Assert.Equal(PreparedMoveOutcome.Ready, prepared.Outcome);
-            Assert.True(JournalRules.IsSha256(prepared.Sha256));
-            Assert.True(File.Exists(source));
-            Assert.False(Directory.Exists(Path.Combine(destinationRoot, "Images")));
+            MoveCommitOutcome outcome;
+            await using (var prepared = await factory.PrepareAsync(plan, operation, CancellationToken.None))
+            {
+                Assert.Equal(PreparedMoveOutcome.Ready, prepared.Outcome);
+                Assert.True(JournalRules.IsSha256(prepared.Sha256));
+                Assert.True(File.Exists(source));
+                Assert.False(Directory.Exists(Path.Combine(destinationRoot, "Images")));
 
-            var outcome = await prepared.CommitAsync(CancellationToken.None);
+                outcome = await prepared.CommitAsync(CancellationToken.None);
+            }
 
+            // The prepared move retains the source handle, which denies write/delete sharing until
+            // disposal. Read the result only after the handle is released.
             var destination = Path.Combine(destinationRoot, "Images", "photo.jpg");
             Assert.Equal(MoveCommitOutcome.Moved, outcome);
             Assert.False(File.Exists(source));
@@ -60,10 +65,13 @@ public sealed class WindowsPreparedMoveFactoryTests
             File.WriteAllText(destination, "existing payload");
             var inspection = new WindowsRootInspection();
             var factory = new WindowsPreparedMoveFactory(new RootValidator(inspection), inspection);
-            await using var prepared = await factory.PrepareAsync(plan, operation, CancellationToken.None);
+            MoveCommitOutcome outcome;
+            await using (var prepared = await factory.PrepareAsync(plan, operation, CancellationToken.None))
+            {
+                outcome = await prepared.CommitAsync(CancellationToken.None);
+            }
 
-            var outcome = await prepared.CommitAsync(CancellationToken.None);
-
+            // The source handle is retained until disposal, so verify both files afterwards.
             Assert.Equal(MoveCommitOutcome.Rejected, outcome);
             Assert.Equal(content, File.ReadAllText(source));
             Assert.Equal("existing payload", File.ReadAllText(destination));
