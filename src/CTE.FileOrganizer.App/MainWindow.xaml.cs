@@ -1,6 +1,8 @@
-﻿using System.IO;
+﻿using System.ComponentModel;
+using System.IO;
 using System.Windows;
 using CTE.FileOrganizer.Application;
+using CTE.FileOrganizer.Core;
 using CTE.FileOrganizer.Infrastructure;
 
 namespace CTE.FileOrganizer.App;
@@ -13,7 +15,9 @@ public partial class MainWindow : Window
 {
     private readonly OrganizerViewModel viewModel;
     private readonly SqliteJournal journal;
+    private readonly ISettingsStore settingsStore;
     private readonly CancellationTokenSource cancellation = new();
+    private AppSettings settings;
 
     public MainWindow()
     {
@@ -21,15 +25,51 @@ public partial class MainWindow : Window
         var validator = new RootValidator(new WindowsRootInspection());
         viewModel = new OrganizerViewModel(validator,
             new PreviewService(new WindowsSafeScanSource(validator), new SystemClock()));
+        settingsStore = new JsonSettingsStore();
+        var loaded = settingsStore.Load();
+        settings = loaded.Settings;
+        viewModel.ApplySettings(settings);
+        if (loaded.Warning is not null) viewModel.ShowNotice(loaded.Warning);
         journal = new SqliteJournal(JournalLocations.DefaultDatabasePath, new SystemClock());
         DataContext = viewModel;
+        viewModel.PropertyChanged += OnPreferenceChanged;
         Loaded += async (_, _) => await RunStartupRecoveryAsync();
         Closed += (_, _) =>
         {
+            viewModel.PropertyChanged -= OnPreferenceChanged;
             cancellation.Cancel();
             cancellation.Dispose();
             journal.Dispose();
         };
+    }
+
+    private void OnPreferenceChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is not (nameof(OrganizerViewModel.Recursive)
+            or nameof(OrganizerViewModel.SelectedMode)
+            or nameof(OrganizerViewModel.SelectedConflict)))
+            return;
+        SavePreferences();
+    }
+
+    private void SavePreferences()
+    {
+        try
+        {
+            settings = settings with
+            {
+                Recursive = viewModel.Recursive,
+                Mode = viewModel.SelectedMode,
+                ConflictPolicy = viewModel.SelectedConflict,
+                Rules = viewModel.Rules
+            };
+            settingsStore.Save(settings);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            viewModel.ShowNotice("Preferences could not be saved. The current session still works, " +
+                                 "and the journal was not changed.");
+        }
     }
 
     private async Task RunStartupRecoveryAsync()
@@ -41,18 +81,18 @@ public partial class MainWindow : Window
             var result = await recovery.RunAsync(cancellation.Token);
             if (result.Status is StartupRecoveryStatus.ManualInspectionRequired
                 or StartupRecoveryStatus.JournalUnavailable or StartupRecoveryStatus.LeaseUnavailable)
-                viewModel.ShowRecoveryNotice(result.Message);
+                viewModel.ShowNotice(result.Message);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
                                    System.Security.SecurityException)
         {
-            viewModel.ShowRecoveryNotice(
+            viewModel.ShowNotice(
                 "Startup recovery could not run. No files were changed; file changes remain disabled.");
         }
         catch (Exception)
         {
-            viewModel.ShowRecoveryNotice(
+            viewModel.ShowNotice(
                 "Startup recovery could not run. No files were changed; file changes remain disabled.");
         }
     }
@@ -83,9 +123,19 @@ public partial class MainWindow : Window
 
     private void SelectNone_Click(object sender, RoutedEventArgs e) => viewModel.SelectNoRows();
 
+    private void ClearFilters_Click(object sender, RoutedEventArgs e) => viewModel.ClearFilters();
+
     private void History_Click(object sender, RoutedEventArgs e)
     {
         var window = new HistoryWindow(journal) { Owner = this };
         window.ShowDialog();
+    }
+
+    private void Rules_Click(object sender, RoutedEventArgs e)
+    {
+        var window = new RulesWindow(viewModel.Rules) { Owner = this };
+        if (window.ShowDialog() != true || window.Result is null) return;
+        viewModel.ApplyRules(window.Result);
+        SavePreferences();
     }
 }

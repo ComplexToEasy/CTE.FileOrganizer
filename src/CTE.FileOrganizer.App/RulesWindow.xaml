@@ -1,0 +1,150 @@
+<Window x:Class="CTE.FileOrganizer.App.RulesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Rules — CTE File Organizer" Width="980" Height="640" MinWidth="760" MinHeight="520"
+        WindowStartupLocation="CenterOwner">
+    <DockPanel Margin="16">
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock Text="Rules" FontSize="24" FontWeight="SemiBold" />
+            <TextBlock Margin="0,4,0,8" TextWrapping="Wrap"
+                       Text="Rules are evaluated in order; the first enabled match wins. Disabled rules are ignored. A category becomes one destination folder name." />
+            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Margin="0,0,0,12"
+                       AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right"
+                    Margin="0,12,0,0">
+            <Button Content="Restore built-in rules" Click="Restore_Click" Padding="16,8" Margin="0,0,8,0"
+                    AutomationProperties.Name="Restore built-in rules" />
+            <Button Content="Cancel" Padding="20,8" Margin="0,0,8,0" IsCancel="True" />
+            <Button Content="Save rules" Click="Save_Click" Padding="20,8" IsDefault="True"
+                    AutomationProperties.Name="Save rules" />
+        </StackPanel>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="320" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <DockPanel Grid.Column="0" Margin="0,0,16,0">
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+                    <Button Content="Add" Click="Add_Click" Padding="12,4" Margin="0,0,6,0"
+                            AutomationProperties.Name="Add rule" />
+                    <Button Content="Remove" Click="Remove_Click" Padding="12,4" Margin="0,0,6,0"
+                            IsEnabled="{Binding HasSelection}" AutomationProperties.Name="Remove rule" />
+                    <Button Content="Up" Click="Up_Click" Padding="12,4" Margin="0,0,6,0"
+                            IsEnabled="{Binding CanMoveUp}" AutomationProperties.Name="Move rule up" />
+                    <Button Content="Down" Click="Down_Click" Padding="12,4"
+                            IsEnabled="{Binding CanMoveDown}" AutomationProperties.Name="Move rule down" />
+                </StackPanel>
+                <ListBox ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                         AutomationProperties.Name="Rules">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay}" VerticalAlignment="Center"
+                                          Margin="0,0,8,0" AutomationProperties.Name="Rule enabled" />
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Category}" Foreground="Gray"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto"
+                          IsEnabled="{Binding HasSelection}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="140" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Text="Name" VerticalAlignment="Center" Margin="0,6" />
+                    <TextBox Grid.Column="1" Margin="0,6" Padding="4"
+                             Text="{Binding SelectedRow.Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             AutomationProperties.Name="Rule name" />
+
+                    <TextBlock Grid.Row="1" Text="Category folder" VerticalAlignment="Center" Margin="0,6" />
+                    <TextBox Grid.Row="1" Grid.Column="1" Margin="0,6" Padding="4"
+                             Text="{Binding SelectedRow.Category, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             AutomationProperties.Name="Category folder" />
+
+                    <CheckBox Grid.Row="2" Grid.Column="1" Content="Enabled" Margin="0,6"
+                              IsChecked="{Binding SelectedRow.Enabled, Mode=TwoWay}"
+                              AutomationProperties.Name="Rule enabled" />
+
+                    <TextBlock Grid.Row="3" Text="Extensions" VerticalAlignment="Center" Margin="0,6" />
+                    <TextBox Grid.Row="3" Grid.Column="1" Margin="0,6" Padding="4"
+                             Text="{Binding SelectedRow.Extensions, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             AutomationProperties.Name="Extensions"
+                             ToolTip="Comma- or space-separated, for example: jpg, jpeg, png" />
+
+                    <TextBlock Grid.Row="4" Text="Name contains" VerticalAlignment="Center" Margin="0,6" />
+                    <TextBox Grid.Row="4" Grid.Column="1" Margin="0,6" Padding="4"
+                             Text="{Binding SelectedRow.NameContains, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             AutomationProperties.Name="File name contains" />
+
+                    <TextBlock Grid.Row="5" Text="Size in bytes" VerticalAlignment="Center" Margin="0,6" />
+                    <Grid Grid.Row="5" Grid.Column="1" Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Padding="4"
+                                 Text="{Binding SelectedRow.MinBytes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="Minimum size in bytes" />
+                        <TextBlock Grid.Column="1" Text=" to " VerticalAlignment="Center" />
+                        <TextBox Grid.Column="2" Padding="4"
+                                 Text="{Binding SelectedRow.MaxBytes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="Maximum size in bytes" />
+                    </Grid>
+
+                    <TextBlock Grid.Row="6" Text="Modified between" VerticalAlignment="Center" Margin="0,6" />
+                    <Grid Grid.Row="6" Grid.Column="1" Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Padding="4"
+                                 Text="{Binding SelectedRow.ModifiedFrom, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="Modified from date"
+                                 ToolTip="Local date, for example 2025-01-31" />
+                        <TextBlock Grid.Column="1" Text=" to " VerticalAlignment="Center" />
+                        <TextBox Grid.Column="2" Padding="4"
+                                 Text="{Binding SelectedRow.ModifiedTo, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="Modified to date"
+                                 ToolTip="Local date, for example 2025-12-31" />
+                    </Grid>
+
+                    <CheckBox Grid.Row="7" Grid.Column="1" Margin="0,6"
+                              Content="Catch-all: match every remaining file"
+                              IsChecked="{Binding SelectedRow.CatchAll, Mode=TwoWay}"
+                              AutomationProperties.Name="Catch-all rule" />
+
+                    <TextBlock Grid.Row="8" Grid.ColumnSpan="2" Margin="0,12,0,0" TextWrapping="Wrap"
+                               Foreground="Gray"
+                               Text="All nonempty conditions within a rule must match. Unknown and extensionless files stay unmatched unless a catch-all rule is enabled." />
+                </Grid>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</Window>

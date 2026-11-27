@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Windows.Data;
 using CTE.FileOrganizer.Application;
 using CTE.FileOrganizer.Core;
 
@@ -19,6 +20,7 @@ public sealed class PreviewRow : INotifyPropertyChanged
         Index = index;
         this.toggle = toggle;
         this.isIncluded = isIncluded;
+        Operation = operation;
         FileName = operation.Source.FileName;
         Source = operation.Source.FullPath;
         Category = operation.MatchedRule ?? "—";
@@ -32,6 +34,7 @@ public sealed class PreviewRow : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public int Index { get; }
+    public PlannedOperation Operation { get; }
     public string FileName { get; }
     public string Source { get; }
     public string Category { get; }
@@ -69,29 +72,168 @@ public sealed class PreviewRow : INotifyPropertyChanged
     }
 }
 
+/// <summary>One status-filter choice shown in the preview toolbar.</summary>
+public sealed record StatusOption(string Label, PreviewStatusFilter Value);
+
+/// <summary>One category-filter choice. A null value means every category.</summary>
+public sealed record CategoryOption(string Label, string? Value);
+
 /// <summary>Folder selection, preliminary validation and a read-only preview. Execution is not implemented.</summary>
-public sealed class OrganizerViewModel(RootValidator validator, PreviewService preview) : INotifyPropertyChanged
+public sealed class OrganizerViewModel : INotifyPropertyChanged
 {
     private static readonly IReadOnlyList<FolderMode> Modes = Enum.GetValues<FolderMode>();
     private static readonly IReadOnlyList<ConflictPolicy> Conflicts = Enum.GetValues<ConflictPolicy>();
+    private static readonly IReadOnlyList<StatusOption> StatusOptionsList =
+    [
+        new("All statuses", PreviewStatusFilter.All),
+        new("Ready", PreviewStatusFilter.Ready),
+        new("Unmatched", PreviewStatusFilter.Unmatched),
+        new("Conflict", PreviewStatusFilter.Conflict),
+        new("Invalid", PreviewStatusFilter.Invalid)
+    ];
+
+    private readonly RootValidator validator;
+    private readonly PreviewService preview;
 
     private string source = string.Empty, destination = string.Empty;
     private string status = "Choose source and destination folders to check them.";
-    private string recoveryNotice = string.Empty;
+    private string notice = string.Empty;
     private string summary = string.Empty;
-    private string recoveryNotice = string.Empty;
+    private string searchText = string.Empty;
     private bool isBusy, recursive = true;
     private FolderMode selectedMode = FolderMode.Category;
     private ConflictPolicy selectedConflict = ConflictPolicy.Skip;
+    private IReadOnlyList<OrganizationRule> rules = BuiltInRules.Create();
+    private StatusOption selectedStatus = StatusOptionsList[0];
+    private CategoryOption selectedCategory = new("All categories", null);
     private PlanReview? review;
     private Guid reviewRevision;
     private CancellationTokenSource? operation;
 
+    public OrganizerViewModel(RootValidator validator, PreviewService preview)
+    {
+        this.validator = validator;
+        this.preview = preview;
+        PreviewView = CollectionViewSource.GetDefaultView(PreviewRows);
+        PreviewView.Filter = item => item is PreviewRow row && CurrentFilter.Matches(row.Operation);
+        CategoryOptions.Add(selectedCategory);
+    }
+
     public event PropertyChangedEventHandler? PropertyChanged;
     public ObservableCollection<PreviewRow> PreviewRows { get; } = [];
+    public ICollectionView PreviewView { get; }
+    public IReadOnlyList<StatusOption> StatusOptions => StatusOptionsList;
+    public ObservableCollection<CategoryOption> CategoryOptions { get; } = [];
 
     public IReadOnlyList<FolderMode> AvailableModes => Modes;
     public IReadOnlyList<ConflictPolicy> AvailableConflicts => Conflicts;
+    public IReadOnlyList<OrganizationRule> Rules => rules;
+
+    public string SearchText
+    {
+        get => searchText;
+        set
+        {
+            var text = value ?? string.Empty;
+            if (searchText == text) return;
+            searchText = text;
+            Changed();
+            Changed(nameof(IsFilterActive));
+            RefreshPreviewView();
+        }
+    }
+
+    public StatusOption SelectedStatusOption
+    {
+        get => selectedStatus;
+        set
+        {
+            if (value is null || selectedStatus == value) return;
+            selectedStatus = value;
+            Changed();
+            Changed(nameof(IsFilterActive));
+            RefreshPreviewView();
+        }
+    }
+
+    public CategoryOption SelectedCategoryOption
+    {
+        get => selectedCategory;
+        set
+        {
+            if (value is null || selectedCategory == value) return;
+            selectedCategory = value;
+            Changed();
+            Changed(nameof(IsFilterActive));
+            RefreshPreviewView();
+        }
+    }
+
+    private PreviewFilter CurrentFilter => new(searchText, selectedStatus.Value, selectedCategory.Value);
+
+    public void ClearFilters()
+    {
+        searchText = string.Empty;
+        selectedStatus = StatusOptionsList[0];
+        selectedCategory = CategoryOptions.Count > 0 ? CategoryOptions[0] : new("All categories", null);
+        Changed(nameof(SearchText));
+        Changed(nameof(SelectedStatusOption));
+        Changed(nameof(SelectedCategoryOption));
+        Changed(nameof(IsFilterActive));
+        RefreshPreviewView();
+    }
+
+    private void RefreshPreviewView()
+    {
+        PreviewView.Refresh();
+        Changed(nameof(CanSelectRows));
+        UpdateSummary();
+    }
+
+    private void RebuildCategories()
+    {
+        var previous = selectedCategory.Value;
+        var all = new CategoryOption("All categories", null);
+        CategoryOptions.Clear();
+        CategoryOptions.Add(all);
+        if (review is not null)
+        {
+            foreach (var name in review.Plan.Operations
+                         .Select(item => item.MatchedRule)
+                         .Where(name => !string.IsNullOrWhiteSpace(name))
+                         .Distinct(StringComparer.OrdinalIgnoreCase)
+                         .OrderBy(name => name, StringComparer.OrdinalIgnoreCase))
+                CategoryOptions.Add(new CategoryOption(name!, name));
+        }
+
+        selectedCategory = CategoryOptions.FirstOrDefault(item =>
+            string.Equals(item.Value, previous, StringComparison.OrdinalIgnoreCase)) ?? all;
+        Changed(nameof(SelectedCategoryOption));
+        Changed(nameof(IsFilterActive));
+    }
+
+    /// <summary>Applies loaded preferences before the first scan without clearing a preview.</summary>
+    public void ApplySettings(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        rules = settings.Rules;
+        recursive = settings.Recursive;
+        selectedMode = settings.Mode;
+        selectedConflict = settings.ConflictPolicy;
+        Changed(nameof(Rules));
+        Changed(nameof(Recursive));
+        Changed(nameof(SelectedMode));
+        Changed(nameof(SelectedConflict));
+    }
+
+    /// <summary>Replaces the rule list and invalidates any preview built with the previous rules.</summary>
+    public void ApplyRules(IReadOnlyList<OrganizationRule> rules)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        this.rules = rules;
+        Changed(nameof(Rules));
+        Invalidate();
+    }
 
     public string Source
     {
@@ -135,22 +277,22 @@ public sealed class OrganizerViewModel(RootValidator validator, PreviewService p
         private set { if (summary == value) return; summary = value; Changed(); }
     }
 
-    /// <summary>A path-free startup recovery message. Empty when no unfinished run was found.</summary>
-    public string RecoveryNotice
+    /// <summary>A path-free local warning banner for recovery and preference problems. Empty when clear.</summary>
+    public string Notice
     {
-        get => recoveryNotice;
+        get => notice;
         private set
         {
-            if (recoveryNotice == value) return;
-            recoveryNotice = value;
+            if (notice == value) return;
+            notice = value;
             Changed();
-            Changed(nameof(HasRecoveryNotice));
+            Changed(nameof(HasNotice));
         }
     }
 
-    public bool HasRecoveryNotice => !string.IsNullOrWhiteSpace(RecoveryNotice);
+    public bool HasNotice => !string.IsNullOrWhiteSpace(Notice);
 
-    public void SetRecoveryNotice(string notice) => RecoveryNotice = notice;
+    public void ShowNotice(string notice) => Notice = notice;
 
     public bool IsBusy
     {
@@ -170,7 +312,8 @@ public sealed class OrganizerViewModel(RootValidator validator, PreviewService p
     public bool CanCheck => !IsBusy && !string.IsNullOrWhiteSpace(Source) && !string.IsNullOrWhiteSpace(Destination);
     public bool CanScan => CanCheck;
     public bool CanCancel => IsBusy;
-    public bool CanSelectRows => !IsBusy && PreviewRows.Count > 0;
+    public bool CanSelectRows => !IsBusy && VisibleCount > 0;
+    public int VisibleCount => PreviewRows.Count(row => CurrentFilter.Matches(row.Operation));
 
     public async Task CheckAsync(CancellationToken cancellationToken)
     {
@@ -214,7 +357,7 @@ public sealed class OrganizerViewModel(RootValidator validator, PreviewService p
             var progress = new Progress<ScanProgress>(item =>
                 Status = $"Scanning… {item.ScannedFiles} files, {FormatSize(item.ScannedBytes)}.");
             var result = await preview.CreateAsync(sourceAtStart, destinationAtStart, recursiveAtStart,
-                BuiltInRules.Create(), modeAtStart, conflictAtStart, progress, token);
+                Rules, modeAtStart, conflictAtStart, progress, token);
 
             if (Source != sourceAtStart || Destination != destinationAtStart || Recursive != recursiveAtStart ||
                 SelectedMode != modeAtStart || SelectedConflict != conflictAtStart)
@@ -231,8 +374,8 @@ public sealed class OrganizerViewModel(RootValidator validator, PreviewService p
                 var operation = review.Plan.Operations[index];
                 PreviewRows.Add(new(index, operation, review.IncludedIndexes.Contains(index), ToggleInclude));
             }
-            Changed(nameof(CanSelectRows));
-            UpdateSummary();
+            RebuildCategories();
+            RefreshPreviewView();
             Status = "Preview is read-only. Choose files to include; organizing is not implemented in this build.";
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -253,12 +396,18 @@ public sealed class OrganizerViewModel(RootValidator validator, PreviewService p
 
     public void Cancel() => operation?.Cancel();
 
+    /// <summary>
+    /// Selects only rows that pass the current filter, so a filter can never silently include hidden
+    /// files. With no filter this is every ready file.
+    /// </summary>
     public void SelectAllRows()
     {
         if (review is null || IsBusy) return;
-        review = PlanReview.Create(review.Plan, review.SettingsRevision);
-        foreach (var row in PreviewRows) row.SetIncluded(row.CanInclude);
+        foreach (var row in PreviewRows)
+            if (CurrentFilter.Matches(row.Operation)) row.SetIncluded(row.CanInclude);
         UpdateSummary();
+        if (IsFilterActive)
+            Status = $"Selected only the {VisibleCount} files that match the filter. Clear the filter to select everything.";
     }
 
     public void SelectNoRows()
@@ -308,7 +457,7 @@ public sealed class OrganizerViewModel(RootValidator validator, PreviewService p
 
     private void UpdateSummary()
     {
-        if (review is null) { Summary = string.Empty; return; }
+        if (review is null) { Summary = string.Empty; Changed(nameof(VisibleCount)); return; }
         var operations = review.Plan.Operations;
         var ready = operations.Count(item => item.Status == PlanStatus.Ready);
         var unmatched = operations.Count(item => item.Status == PlanStatus.Unmatched);
@@ -318,7 +467,14 @@ public sealed class OrganizerViewModel(RootValidator validator, PreviewService p
             ? "No files were found in the selected folder."
             : $"{operations.Count} files scanned · {ready} ready · {review.IncludedCount} included " +
               $"({FormatSize(review.IncludedBytes)}) · {unmatched} unmatched · {conflicts} conflicts · {invalid} invalid";
+        if (IsFilterActive)
+            Summary = $"{VisibleCount} of {operations.Count} shown · {Summary}";
+        Changed(nameof(VisibleCount));
     }
+
+    public bool IsFilterActive => !string.IsNullOrWhiteSpace(searchText) ||
+                                  selectedStatus.Value != PreviewStatusFilter.All ||
+                                  selectedCategory.Value is not null;
 
     private CancellationToken BeginOperation(CancellationToken external)
     {
@@ -340,9 +496,11 @@ public sealed class OrganizerViewModel(RootValidator validator, PreviewService p
         if (PreviewRows.Count > 0) PreviewRows.Clear();
         Summary = string.Empty;
         Status = "Settings changed; check or scan again.";
+        RebuildCategories();
         Changed(nameof(CanCheck));
         Changed(nameof(CanScan));
         Changed(nameof(CanSelectRows));
+        Changed(nameof(VisibleCount));
     }
 
     private void Changed([CallerMemberName] string? property = null) => PropertyChanged?.Invoke(this, new(property));

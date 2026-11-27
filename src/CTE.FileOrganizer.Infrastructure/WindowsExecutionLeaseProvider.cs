@@ -99,6 +99,17 @@ public sealed class WindowsExecutionLeaseProvider : IExecutionLeaseProvider
             stream.Flush(flushToDisk: true);
             return new Lease(mutex, stream, owner, stop);
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+                                   ArgumentException or NotSupportedException)
+        {
+            // The lock file is held by another process or session, or the app-owned path is
+            // unusable. Fail closed: no lease is granted and no exception escapes.
+            stream?.Dispose();
+            ReleaseAndJoin(stop, owner);
+            mutex?.Dispose();
+            stop?.Dispose();
+            return null;
+        }
         catch
         {
             stream?.Dispose();

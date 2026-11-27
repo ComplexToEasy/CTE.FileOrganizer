@@ -435,7 +435,11 @@ public sealed class PlanExecutorTests
         public Exception? ThrowOnBegin { get; set; }
         public Exception? ThrowOnAppend { get; set; }
         public Exception? ThrowOnMarkOperation { get; set; }
+        public bool FailPending { get; set; }
+        public bool FailCompletedMark { get; set; }
+        public bool FailRunMark { get; set; }
         public JournalRun? LastRun { get; private set; }
+        public JournalRunStatus? LastRunStatus => LastRun?.Status;
 
         public Task InitializeAsync(CancellationToken cancellationToken)
         {
@@ -455,6 +459,7 @@ public sealed class PlanExecutorTests
             CancellationToken cancellationToken)
         {
             events.Add("pending");
+            if (FailPending) throw new JournalUnavailableException("Synthetic journal failure.");
             if (ThrowOnAppend is not null) throw ThrowOnAppend;
             var record = new JournalOperation(operation.OperationId, operation.RunId, ++sequence,
                 operation.OriginalPath, operation.DestinationPath, operation.SourceVolumeId,
@@ -468,6 +473,8 @@ public sealed class PlanExecutorTests
             string? sha256, int? errorCode, string? errorMessage, CancellationToken cancellationToken)
         {
             events.Add($"operation:{status}");
+            if (FailCompletedMark && status == JournalOperationStatus.Completed)
+                throw new JournalUnavailableException("Synthetic journal failure.");
             if (ThrowOnMarkOperation is not null) throw ThrowOnMarkOperation;
             var updated = Operations[operationId] with
             {
@@ -481,6 +488,7 @@ public sealed class PlanExecutorTests
             string? errorMessage, CancellationToken cancellationToken)
         {
             events.Add($"run:{status}");
+            if (FailRunMark) throw new JournalUnavailableException("Synthetic journal failure.");
             LastRun = new JournalRun(runId, @"C:\source", @"C:\destination",
                 ConflictPolicy.Skip, status, Now, Now, errorCode, errorMessage);
             return Task.FromResult(LastRun);

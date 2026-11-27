@@ -9,17 +9,13 @@
         <StackPanel DockPanel.Dock="Top">
             <TextBlock Text="CTE File Organizer" FontSize="26" FontWeight="SemiBold" />
             <Border Background="#FFF4CE" BorderBrush="#E0B000" BorderThickness="1" CornerRadius="4"
-                    Padding="12,8" Margin="0,12,0,0" AutomationProperties.Name="Recovery notice"
-                    Visibility="{Binding HasRecoveryNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <TextBlock Text="{Binding RecoveryNotice}" TextWrapping="Wrap" />
+                    Padding="12,8" Margin="0,12,0,0" AutomationProperties.Name="Notice"
+                    Visibility="{Binding HasNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock Text="{Binding Notice}" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Assertive" />
             </Border>
             <TextBlock Margin="0,4,0,12" TextWrapping="Wrap" Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
                        Text="Scan a folder and preview how files can be organized by category or date, without changing anything." />
-            <Border Margin="0,0,0,12" Padding="10,8" Background="#FFFDF3CD" BorderBrush="#FFE0C060" BorderThickness="1"
-                    Visibility="{Binding HasRecoveryNotice, Converter={StaticResource BooleanToVisibility}}">
-                <TextBlock Text="{Binding RecoveryNotice}" TextWrapping="Wrap"
-                           AutomationProperties.LiveSetting="Assertive" />
-            </Border>
             <TextBlock Margin="0,8,0,20" TextWrapping="Wrap" Text="{Binding Status}" AutomationProperties.LiveSetting="Polite" />
             <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -45,6 +41,7 @@
                 <Button Content="Scan &amp; Preview" IsEnabled="{Binding CanScan}" Click="Scan_Click" Padding="16,8" />
                 <Button Content="Cancel" IsEnabled="{Binding CanCancel}" Click="Cancel_Click" Padding="16,8" Margin="12,0,0,0" />
                 <Button Content="History" Click="History_Click" Padding="16,8" Margin="12,0,0,0" AutomationProperties.Name="Open history" />
+                <Button Content="Rules…" Click="Rules_Click" Padding="16,8" Margin="12,0,0,0" AutomationProperties.Name="Edit rules" />
                 <Button Content="Organize files" IsEnabled="False" Padding="16,8" Margin="12,0,0,0" ToolTip="Execution is not implemented in this build." />
             </StackPanel>
 
@@ -54,9 +51,29 @@
                 <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontWeight="SemiBold" VerticalAlignment="Center" />
             </StackPanel>
 
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                <TextBlock Text="Find" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <TextBox Width="200" Padding="4" VerticalAlignment="Center"
+                         Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Filter by file name or path"
+                         ToolTip="Matches file name, current path, destination, category or reason" />
+                <TextBlock Text="Status" VerticalAlignment="Center" Margin="16,0,6,0" />
+                <ComboBox Width="120" VerticalAlignment="Center" ItemsSource="{Binding StatusOptions}"
+                          SelectedItem="{Binding SelectedStatusOption, Mode=TwoWay}"
+                          DisplayMemberPath="Label" AutomationProperties.Name="Filter by status" />
+                <TextBlock Text="Category" VerticalAlignment="Center" Margin="16,0,6,0" />
+                <ComboBox Width="150" VerticalAlignment="Center" ItemsSource="{Binding CategoryOptions}"
+                          SelectedItem="{Binding SelectedCategoryOption, Mode=TwoWay}"
+                          DisplayMemberPath="Label" AutomationProperties.Name="Filter by category" />
+                <Button Content="Clear filters" IsEnabled="{Binding IsFilterActive}" Click="ClearFilters_Click"
+                        Padding="12,4" Margin="16,0,0,0" AutomationProperties.Name="Clear preview filters" />
+                <TextBlock Text="{Binding VisibleCount, StringFormat='{}{0} shown'}" VerticalAlignment="Center"
+                           Margin="16,0,0,0" Foreground="Gray" />
+            </StackPanel>
+
             <TextBlock Text="Preview" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
         </StackPanel>
-        <DataGrid ItemsSource="{Binding PreviewRows}" IsReadOnly="True" AutoGenerateColumns="False"
+        <DataGrid ItemsSource="{Binding PreviewView}" IsReadOnly="True" AutoGenerateColumns="False"
                   EnableRowVirtualization="True" CanUserAddRows="False" AutomationProperties.Name="File preview">
             <DataGrid.Columns>
                 <DataGridTemplateColumn Header="Include" Width="70">
