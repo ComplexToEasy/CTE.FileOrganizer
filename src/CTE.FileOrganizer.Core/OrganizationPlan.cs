@@ -13,7 +13,14 @@ public sealed record FileSnapshot(string FullPath, string FileName, string Exten
     DateTimeOffset LastModifiedLocal, string VolumeId, string FileId);
 
 public sealed record PlannedOperation(FileSnapshot Source, string? Destination, string? MatchedRule,
-    PlanStatus Status, string Reason);
+    PlanStatus Status, string Reason)
+{
+    /// <summary>
+    /// Optional SHA-256 captured earlier (for example by the original run being undone). When set,
+    /// execution skips the file unless the prepared source still matches this hash exactly.
+    /// </summary>
+    public string? ExpectedSha256 { get; init; }
+}
 
 public sealed record OrganizationPlan(Guid Id, DateTimeOffset CreatedUtc, string SourceRoot,
     string DestinationRoot, ConflictPolicy ConflictPolicy, IReadOnlyList<PlannedOperation> Operations)

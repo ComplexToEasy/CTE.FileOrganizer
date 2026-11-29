@@ -78,6 +78,9 @@ public sealed record StatusOption(string Label, PreviewStatusFilter Value);
 /// <summary>One category-filter choice. A null value means every category.</summary>
 public sealed record CategoryOption(string Label, string? Value);
 
+/// <summary>One appearance choice shown in the toolbar.</summary>
+public sealed record ThemeOption(string Label, AppTheme Value);
+
 /// <summary>Folder selection, preliminary validation and a read-only preview. Execution is not implemented.</summary>
 public sealed class OrganizerViewModel : INotifyPropertyChanged
 {
@@ -91,9 +94,16 @@ public sealed class OrganizerViewModel : INotifyPropertyChanged
         new("Conflict", PreviewStatusFilter.Conflict),
         new("Invalid", PreviewStatusFilter.Invalid)
     ];
+    private static readonly IReadOnlyList<ThemeOption> Themes =
+    [
+        new("System theme", AppTheme.System),
+        new("Light", AppTheme.Light),
+        new("Dark", AppTheme.Dark)
+    ];
 
     private readonly RootValidator validator;
     private readonly PreviewService preview;
+    private readonly PlanExecutor executor;
 
     private string source = string.Empty, destination = string.Empty;
     private string status = "Choose source and destination folders to check them.";
@@ -104,16 +114,19 @@ public sealed class OrganizerViewModel : INotifyPropertyChanged
     private FolderMode selectedMode = FolderMode.Category;
     private ConflictPolicy selectedConflict = ConflictPolicy.Skip;
     private IReadOnlyList<OrganizationRule> rules = BuiltInRules.Create();
+    private ExclusionRules exclusions = ExclusionRules.None;
     private StatusOption selectedStatus = StatusOptionsList[0];
     private CategoryOption selectedCategory = new("All categories", null);
+    private AppTheme selectedTheme = AppTheme.System;
     private PlanReview? review;
     private Guid reviewRevision;
     private CancellationTokenSource? operation;
 
-    public OrganizerViewModel(RootValidator validator, PreviewService preview)
+    public OrganizerViewModel(RootValidator validator, PreviewService preview, PlanExecutor executor)
     {
         this.validator = validator;
         this.preview = preview;
+        this.executor = executor;
         PreviewView = CollectionViewSource.GetDefaultView(PreviewRows);
         PreviewView.Filter = item => item is PreviewRow row && CurrentFilter.Matches(row.Operation);
         CategoryOptions.Add(selectedCategory);
@@ -128,6 +141,21 @@ public sealed class OrganizerViewModel : INotifyPropertyChanged
     public IReadOnlyList<FolderMode> AvailableModes => Modes;
     public IReadOnlyList<ConflictPolicy> AvailableConflicts => Conflicts;
     public IReadOnlyList<OrganizationRule> Rules => rules;
+    public ExclusionRules Exclusions => exclusions;
+    public IReadOnlyList<ThemeOption> ThemeOptions => Themes;
+
+    /// <summary>The reviewed plan currently shown, or null when there is no fresh preview.</summary>
+    public PlanReview? CurrentReview => review;
+    public Guid CurrentReviewRevision => reviewRevision;
+    public int IncludedCount => review?.IncludedCount ?? 0;
+    public long IncludedBytes => review?.IncludedBytes ?? 0;
+
+    /// <summary>Appearance only. Changing it never invalidates the preview or touches files.</summary>
+    public AppTheme SelectedTheme
+    {
+        get => selectedTheme;
+        set { if (selectedTheme == value) return; selectedTheme = value; Changed(); }
+    }
 
     public string SearchText
     {
@@ -217,13 +245,17 @@ public sealed class OrganizerViewModel : INotifyPropertyChanged
     {
         ArgumentNullException.ThrowIfNull(settings);
         rules = settings.Rules;
+        exclusions = settings.Exclusions;
         recursive = settings.Recursive;
         selectedMode = settings.Mode;
         selectedConflict = settings.ConflictPolicy;
+        selectedTheme = settings.Theme;
         Changed(nameof(Rules));
+        Changed(nameof(Exclusions));
         Changed(nameof(Recursive));
         Changed(nameof(SelectedMode));
         Changed(nameof(SelectedConflict));
+        Changed(nameof(SelectedTheme));
     }
 
     /// <summary>Replaces the rule list and invalidates any preview built with the previous rules.</summary>
@@ -232,6 +264,15 @@ public sealed class OrganizerViewModel : INotifyPropertyChanged
         ArgumentNullException.ThrowIfNull(rules);
         this.rules = rules;
         Changed(nameof(Rules));
+        Invalidate();
+    }
+
+    /// <summary>Replaces scan-time exclusions and invalidates any preview built with the old set.</summary>
+    public void ApplyExclusions(ExclusionRules exclusions)
+    {
+        ArgumentNullException.ThrowIfNull(exclusions);
+        this.exclusions = exclusions;
+        Changed(nameof(Exclusions));
         Invalidate();
     }
 
@@ -306,6 +347,7 @@ public sealed class OrganizerViewModel : INotifyPropertyChanged
             Changed(nameof(CanScan));
             Changed(nameof(CanCancel));
             Changed(nameof(CanSelectRows));
+            Changed(nameof(CanOrganize));
         }
     }
 
@@ -313,6 +355,8 @@ public sealed class OrganizerViewModel : INotifyPropertyChanged
     public bool CanScan => CanCheck;
     public bool CanCancel => IsBusy;
     public bool CanSelectRows => !IsBusy && VisibleCount > 0;
+    public bool CanOrganize => !IsBusy && review is not null && !review.IsStale(reviewRevision) &&
+                               review.IncludedCount > 0;
     public int VisibleCount => PreviewRows.Count(row => CurrentFilter.Matches(row.Operation));
 
     public async Task CheckAsync(CancellationToken cancellationToken)
@@ -330,7 +374,7 @@ public sealed class OrganizerViewModel : INotifyPropertyChanged
                 Status = "Folder selection changed; check the folders again.";
             else
                 Status = result.IsValid
-                    ? "Folders passed preliminary checks. Scan & Preview is available; execution is not implemented."
+                    ? "Folders passed preliminary checks. Scan & Preview is available."
                     : result.Reason;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { Status = "Folder check cancelled."; }
@@ -347,6 +391,7 @@ public sealed class OrganizerViewModel : INotifyPropertyChanged
         var recursiveAtStart = Recursive;
         var modeAtStart = SelectedMode;
         var conflictAtStart = SelectedConflict;
+        var exclusionsAtStart = exclusions;
 
         IsBusy = true;
         var token = BeginOperation(cancellationToken);
@@ -357,10 +402,11 @@ public sealed class OrganizerViewModel : INotifyPropertyChanged
             var progress = new Progress<ScanProgress>(item =>
                 Status = $"Scanning… {item.ScannedFiles} files, {FormatSize(item.ScannedBytes)}.");
             var result = await preview.CreateAsync(sourceAtStart, destinationAtStart, recursiveAtStart,
-                Rules, modeAtStart, conflictAtStart, progress, token);
+                Rules, modeAtStart, conflictAtStart, progress, token, exclusionsAtStart);
 
             if (Source != sourceAtStart || Destination != destinationAtStart || Recursive != recursiveAtStart ||
-                SelectedMode != modeAtStart || SelectedConflict != conflictAtStart)
+                SelectedMode != modeAtStart || SelectedConflict != conflictAtStart ||
+                !ReferenceEquals(exclusions, exclusionsAtStart))
             {
                 Status = "Settings changed during the scan; scan again to refresh the preview.";
                 return;
@@ -376,7 +422,7 @@ public sealed class OrganizerViewModel : INotifyPropertyChanged
             }
             RebuildCategories();
             RefreshPreviewView();
-            Status = "Preview is read-only. Choose files to include; organizing is not implemented in this build.";
+            Status = "Preview is ready. Choose files to include, then Organize files.";
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -394,7 +440,79 @@ public sealed class OrganizerViewModel : INotifyPropertyChanged
         finally { EndOperation(); IsBusy = false; }
     }
 
+    /// <summary>
+    /// Executes the reviewed plan after the shell has shown and accepted an explicit confirmation.
+    /// The preview is always cleared afterwards because files may have moved, even on cancellation.
+    /// </summary>
+    public async Task<ExecutionReport?> ExecuteAsync(IProgress<ExecutionProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        if (review is null || review.IsStale(reviewRevision) || review.IncludedCount == 0 || IsBusy)
+            return null;
+        var reviewed = review;
+        var revision = reviewRevision;
+        IsBusy = true;
+        var token = BeginOperation(cancellationToken);
+        Status = "Organizing selected files…";
+        try
+        {
+            var report = await executor.ExecuteAsync(reviewed, revision, true, progress, token);
+            ClearAfterExecution(ExecutionReportText.Describe(report));
+            if (report.RecoveryRequired)
+                Notice = "An operation outcome is uncertain. Open Recovery… to inspect the journal; " +
+                         "no automatic retry will run.";
+            else if (report.RootChanged)
+                Notice = "The reviewed folders changed during organizing. Scan again before continuing.";
+            return report;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            ClearAfterExecution("Organizing was cancelled. Some files may have moved; scan again before continuing.");
+            return null;
+        }
+        catch (JournalUnavailableException)
+        {
+            ClearAfterExecution("The operation journal became unavailable. File changes stopped; " +
+                                "open Recovery… before continuing.");
+            Notice = "The journal is unavailable. No further files will be moved in this session.";
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+                                   System.Security.SecurityException or InvalidOperationException)
+        {
+            ClearAfterExecution("Organizing could not start safely. No files were changed.");
+            return null;
+        }
+        finally
+        {
+            EndOperation();
+            IsBusy = false;
+        }
+    }
+
+    public void ShowExecutionProgress(ExecutionProgress progress) =>
+        Status = $"Organizing… {progress.Completed}/{progress.Total} · {progress.Moved} moved · " +
+                 $"{progress.Skipped} skipped · {progress.Failed} failed · " +
+                 $"{progress.CurrentFile ?? "finishing"}";
+
     public void Cancel() => operation?.Cancel();
+
+    private void ClearAfterExecution(string message)
+    {
+        review = null;
+        reviewRevision = Guid.Empty;
+        PreviewRows.Clear();
+        Summary = string.Empty;
+        RebuildCategories();
+        Changed(nameof(CanCheck));
+        Changed(nameof(CanScan));
+        Changed(nameof(CanSelectRows));
+        Changed(nameof(VisibleCount));
+        Changed(nameof(CanOrganize));
+        Changed(nameof(IncludedCount));
+        Changed(nameof(IncludedBytes));
+        Status = message;
+    }
 
     /// <summary>
     /// Selects only rows that pass the current filter, so a filter can never silently include hidden
@@ -457,19 +575,32 @@ public sealed class OrganizerViewModel : INotifyPropertyChanged
 
     private void UpdateSummary()
     {
-        if (review is null) { Summary = string.Empty; Changed(nameof(VisibleCount)); return; }
+        if (review is null)
+        {
+            Summary = string.Empty;
+            Changed(nameof(VisibleCount));
+            Changed(nameof(CanOrganize));
+            Changed(nameof(IncludedCount));
+            Changed(nameof(IncludedBytes));
+            return;
+        }
         var operations = review.Plan.Operations;
         var ready = operations.Count(item => item.Status == PlanStatus.Ready);
         var unmatched = operations.Count(item => item.Status == PlanStatus.Unmatched);
         var conflicts = operations.Count(item => item.Status == PlanStatus.Conflict);
         var invalid = operations.Count(item => item.Status == PlanStatus.Invalid);
+        var totalBytes = operations.Sum(item => Math.Max(0, item.Source.SizeBytes));
         Summary = operations.Count == 0
             ? "No files were found in the selected folder."
-            : $"{operations.Count} files scanned · {ready} ready · {review.IncludedCount} included " +
-              $"({FormatSize(review.IncludedBytes)}) · {unmatched} unmatched · {conflicts} conflicts · {invalid} invalid";
+            : $"{operations.Count} files scanned ({FormatSize(totalBytes)}) · {ready} ready · " +
+              $"{review.IncludedCount} included ({FormatSize(review.IncludedBytes)}) · " +
+              $"{unmatched} unmatched · {conflicts} conflicts · {invalid} invalid";
         if (IsFilterActive)
             Summary = $"{VisibleCount} of {operations.Count} shown · {Summary}";
         Changed(nameof(VisibleCount));
+        Changed(nameof(CanOrganize));
+        Changed(nameof(IncludedCount));
+        Changed(nameof(IncludedBytes));
     }
 
     public bool IsFilterActive => !string.IsNullOrWhiteSpace(searchText) ||
@@ -501,6 +632,9 @@ public sealed class OrganizerViewModel : INotifyPropertyChanged
         Changed(nameof(CanScan));
         Changed(nameof(CanSelectRows));
         Changed(nameof(VisibleCount));
+        Changed(nameof(CanOrganize));
+        Changed(nameof(IncludedCount));
+        Changed(nameof(IncludedBytes));
     }
 
     private void Changed([CallerMemberName] string? property = null) => PropertyChanged?.Invoke(this, new(property));

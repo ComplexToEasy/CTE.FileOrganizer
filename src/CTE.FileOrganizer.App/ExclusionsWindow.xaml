@@ -1,0 +1,50 @@
+<Window x:Class="CTE.FileOrganizer.App.ExclusionsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Exclusions — CTE File Organizer" Width="640" Height="440" MinWidth="520" MinHeight="380"
+        WindowStartupLocation="CenterOwner">
+    <DockPanel Margin="16">
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock Text="Scan exclusions" FontSize="24" FontWeight="SemiBold" />
+            <TextBlock Margin="0,4,0,0" TextWrapping="Wrap"
+                       Text="Matching files and folders are skipped during scanning. Nothing is deleted or moved. Exclusions are names or extensions, not paths, so they cannot point outside the selected folders." />
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right"
+                    Margin="0,12,0,0">
+            <Button Content="Cancel" IsCancel="True" Padding="20,8" Margin="0,0,8,0" />
+            <Button Content="Save exclusions" IsDefault="True" Click="Save_Click" Padding="20,8"
+                    AutomationProperties.Name="Save exclusions" />
+        </StackPanel>
+        <Grid Margin="0,16,0,0" VerticalAlignment="Top">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <TextBlock Text="Excluded extensions" FontWeight="SemiBold" />
+            <TextBox x:Name="ExtensionsBox" Grid.Row="1" Margin="0,4,0,2" Padding="4"
+                     AutomationProperties.Name="Excluded extensions"
+                     ToolTip="Comma- or space-separated, for example: tmp, log, bak" />
+            <TextBlock Grid.Row="2" Text="Example: tmp, log, bak. A leading dot is optional."
+                       Foreground="Gray" TextWrapping="Wrap" />
+
+            <TextBlock Grid.Row="3" Text="Excluded folder names" FontWeight="SemiBold" Margin="0,16,0,0" />
+            <TextBox x:Name="FoldersBox" Grid.Row="4" Margin="0,4,0,2" Padding="4"
+                     AutomationProperties.Name="Excluded folder names"
+                     ToolTip="Comma- or space-separated, for example: node_modules, Archive" />
+            <TextBlock Grid.Row="5" Text="Example: node_modules, Archive. Names match at any depth."
+                       Foreground="Gray" TextWrapping="Wrap" />
+
+            <TextBlock x:Name="StatusText" Grid.Row="6" Margin="0,12,0,0" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Assertive" />
+        </Grid>
+    </DockPanel>
+</Window>

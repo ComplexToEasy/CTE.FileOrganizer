@@ -30,6 +30,9 @@ public interface IOperationJournal
 
     Task<JournalRun?> GetRunAsync(Guid runId, CancellationToken cancellationToken);
 
+    /// <summary>Returns the undo run linked to an original run, if one exists.</summary>
+    Task<JournalRun?> GetRunByUndoOfAsync(Guid originalRunId, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<JournalOperation>> GetOperationsAsync(Guid runId, CancellationToken cancellationToken);
 
     /// <summary>Returns runs that have not reached a final state.</summary>

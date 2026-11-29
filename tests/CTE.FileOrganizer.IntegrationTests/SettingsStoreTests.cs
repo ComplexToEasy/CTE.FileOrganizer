@@ -31,6 +31,7 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.True(result.Settings.Recursive);
         Assert.Equal(FolderMode.Category, result.Settings.Mode);
         Assert.Equal(ConflictPolicy.Skip, result.Settings.ConflictPolicy);
+        Assert.Equal(AppTheme.System, result.Settings.Theme);
         Assert.Equal(BuiltInRules.Create().Select(rule => rule.Name),
             result.Settings.Rules.Select(rule => rule.Name));
     }
@@ -48,6 +49,8 @@ public sealed class SettingsStoreTests : IDisposable
             Recursive = false,
             Mode = FolderMode.CategoryYearMonth,
             ConflictPolicy = ConflictPolicy.RenameIncoming,
+            Theme = AppTheme.Dark,
+            Exclusions = ExclusionRules.Create(["tmp", ".bak"], ["Archive"]),
             Rules = [rule]
         };
         var store = new JsonSettingsStore(SettingsPath);
@@ -59,6 +62,10 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.False(result.Settings.Recursive);
         Assert.Equal(FolderMode.CategoryYearMonth, result.Settings.Mode);
         Assert.Equal(ConflictPolicy.RenameIncoming, result.Settings.ConflictPolicy);
+        Assert.Equal(AppTheme.Dark, result.Settings.Theme);
+        Assert.Equal(["bak", "tmp"],
+            result.Settings.Exclusions.Extensions.OrderBy(item => item, StringComparer.Ordinal));
+        Assert.Equal(["Archive"], result.Settings.Exclusions.FolderNames);
         var saved = Assert.Single(result.Settings.Rules);
         Assert.Equal(rule.Name, saved.Name);
         Assert.Equal(rule.Category, saved.Category);
@@ -165,6 +172,104 @@ public sealed class SettingsStoreTests : IDisposable
 
         Assert.NotNull(result.Warning);
         Assert.Equal(FolderMode.Category, result.Settings.Mode);
+    }
+
+    [Fact]
+    public void Version_one_preferences_migrate_to_the_current_schema_with_the_system_theme()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+        File.WriteAllText(SettingsPath, """
+            {
+              "schemaVersion": 1,
+              "recursive": false,
+              "mode": "CategoryYearMonth",
+              "conflictPolicy": "Skip",
+              "rules": []
+            }
+            """);
+
+        var result = new JsonSettingsStore(SettingsPath).Load();
+
+        Assert.Null(result.Warning);
+        Assert.Equal(AppSettings.CurrentSchemaVersion, result.Settings.SchemaVersion);
+        Assert.Equal(AppTheme.System, result.Settings.Theme);
+        Assert.False(result.Settings.Recursive);
+        Assert.Equal(FolderMode.CategoryYearMonth, result.Settings.Mode);
+        Assert.Empty(result.Settings.Rules);
+        Assert.Empty(result.Settings.Exclusions.Extensions);
+        Assert.Empty(result.Settings.Exclusions.FolderNames);
+    }
+
+    [Fact]
+    public void Version_two_preferences_gain_empty_exclusions_without_a_warning()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+        File.WriteAllText(SettingsPath, """
+            {
+              "schemaVersion": 2,
+              "recursive": false,
+              "mode": "Category",
+              "conflictPolicy": "Skip",
+              "theme": "Dark",
+              "rules": []
+            }
+            """);
+
+        var result = new JsonSettingsStore(SettingsPath).Load();
+
+        Assert.Null(result.Warning);
+        Assert.Equal(AppSettings.CurrentSchemaVersion, result.Settings.SchemaVersion);
+        Assert.Equal(AppTheme.Dark, result.Settings.Theme);
+        Assert.False(result.Settings.Recursive);
+        Assert.Empty(result.Settings.Exclusions.Extensions);
+        Assert.Empty(result.Settings.Exclusions.FolderNames);
+    }
+
+    [Fact]
+    public void Invalid_exclusion_uses_defaults_with_a_warning()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+        File.WriteAllText(SettingsPath, """
+            {
+              "schemaVersion": 3,
+              "recursive": false,
+              "mode": "Category",
+              "conflictPolicy": "Skip",
+              "theme": "Dark",
+              "excludedExtensions": [ ".." ],
+              "excludedFolderNames": [],
+              "rules": []
+            }
+            """);
+
+        var result = new JsonSettingsStore(SettingsPath).Load();
+
+        Assert.NotNull(result.Warning);
+        Assert.Equal(AppTheme.System, result.Settings.Theme);
+        Assert.True(result.Settings.Recursive);
+        Assert.Empty(result.Settings.Exclusions.Extensions);
+    }
+
+    [Fact]
+    public void Unknown_theme_uses_defaults_with_a_warning()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+        File.WriteAllText(SettingsPath, """
+            {
+              "schemaVersion": 2,
+              "recursive": false,
+              "mode": "Category",
+              "conflictPolicy": "Skip",
+              "theme": "NotATheme",
+              "rules": []
+            }
+            """);
+
+        var result = new JsonSettingsStore(SettingsPath).Load();
+
+        Assert.NotNull(result.Warning);
+        Assert.Equal(AppTheme.System, result.Settings.Theme);
+        Assert.True(result.Settings.Recursive);
     }
 
     [Fact]

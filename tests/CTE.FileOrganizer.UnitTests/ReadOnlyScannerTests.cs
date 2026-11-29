@@ -70,6 +70,29 @@ public sealed class ReadOnlyScannerTests
     }
 
     [Fact]
+    public async Task User_exclusions_skip_matching_files_and_folders_without_touching_others()
+    {
+        const string root = @"C:\work";
+        var fake = new FakeScan();
+        fake.Entries[root] = new[]
+        {
+            new ScanEntry(root + @"\Archive", "Archive", true, true, null, null),
+            new ScanEntry(root + @"\keep", "keep", true, true, null, null),
+            File(root + @"\photo.jpg", "photo.jpg"),
+            File(root + @"\debug.tmp", "debug.tmp", ".tmp")
+        };
+        fake.Entries[root + @"\keep"] = new[] { File(root + @"\keep\notes.txt", "notes.txt", ".txt") };
+        var scanner = new ReadOnlyScanner(new RootValidator(new SafeRoots()), fake, Array.Empty<string>());
+        var exclusions = ExclusionRules.Create(["tmp"], ["archive"]);
+
+        var result = await scanner.ScanAsync(root, root, true, null, CancellationToken.None, exclusions);
+
+        Assert.Equal(new[] { root + @"\keep\notes.txt", root + @"\photo.jpg" },
+            result.Files.Select(file => file.FullPath));
+        Assert.DoesNotContain(root + @"\Archive", fake.Visited);
+    }
+
+    [Fact]
     public async Task Missing_root_identity_fails_closed_before_scanning()
     {
         const string root = @"C:\work";
@@ -82,8 +105,8 @@ public sealed class ReadOnlyScannerTests
         Assert.Empty(fake.Visited);
     }
 
-    private static ScanEntry File(string path, string name) => new(path, name, false, true,
-        new FileSnapshot(path, name, ".jpg", 3, DateTimeOffset.UnixEpoch, "volume", "id"), null);
+    private static ScanEntry File(string path, string name, string extension = ".jpg") => new(path, name, false, true,
+        new FileSnapshot(path, name, extension, 3, DateTimeOffset.UnixEpoch, "volume", "id"), null);
 
     private sealed class FakeScan : ISafeScanFileSystem
     {

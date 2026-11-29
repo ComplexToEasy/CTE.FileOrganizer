@@ -89,14 +89,21 @@ public sealed class JsonSettingsStore : ISettingsStore
         public bool Recursive { get; set; }
         public FolderMode Mode { get; set; }
         public ConflictPolicy ConflictPolicy { get; set; }
+        public AppTheme Theme { get; set; }
+        public string[] ExcludedExtensions { get; set; } = [];
+        public string[] ExcludedFolderNames { get; set; } = [];
         public List<RuleDto> Rules { get; set; } = [];
 
         public string? Validate()
         {
-            if (SchemaVersion != AppSettings.CurrentSchemaVersion)
+            // Versions 1 and 2 predate the theme and exclusion fields; missing values deserialize
+            // as System and empty lists, so they migrate without a warning.
+            if (SchemaVersion is < 1 or > AppSettings.CurrentSchemaVersion)
                 return "Saved preferences use an unsupported version; safe defaults were used.";
-            if (!Enum.IsDefined(Mode) || !Enum.IsDefined(ConflictPolicy))
+            if (!Enum.IsDefined(Mode) || !Enum.IsDefined(ConflictPolicy) || !Enum.IsDefined(Theme))
                 return "A saved preference is not valid; safe defaults were used.";
+            var exclusionError = ExclusionRules.Validate(ExcludedExtensions, ExcludedFolderNames);
+            if (exclusionError is not null) return exclusionError;
             if (Rules is null) return "No rules were saved; safe defaults were used.";
             if (Rules.Any(rule => rule is null))
                 return "A saved rule is empty; safe defaults were used.";
@@ -104,7 +111,8 @@ public sealed class JsonSettingsStore : ISettingsStore
             return settings.Validate();
         }
 
-        public AppSettings ToSettings() => new(SchemaVersion, Recursive, Mode, ConflictPolicy,
+        public AppSettings ToSettings() => new(AppSettings.CurrentSchemaVersion, Recursive, Mode,
+            ConflictPolicy, Theme, ExclusionRules.Create(ExcludedExtensions, ExcludedFolderNames),
             (Rules ?? []).OfType<RuleDto>().Select(rule => rule.ToRule()).ToArray());
 
         public static SettingsDto From(AppSettings settings) => new()
@@ -113,6 +121,9 @@ public sealed class JsonSettingsStore : ISettingsStore
             Recursive = settings.Recursive,
             Mode = settings.Mode,
             ConflictPolicy = settings.ConflictPolicy,
+            Theme = settings.Theme,
+            ExcludedExtensions = settings.Exclusions.Extensions.ToArray(),
+            ExcludedFolderNames = settings.Exclusions.FolderNames.ToArray(),
             Rules = settings.Rules.Select(RuleDto.From).ToList()
         };
     }

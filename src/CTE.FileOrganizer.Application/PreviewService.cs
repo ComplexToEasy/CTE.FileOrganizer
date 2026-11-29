@@ -6,7 +6,8 @@ namespace CTE.FileOrganizer.Application;
 public interface IReadOnlyScanSource
 {
     Task<ScanResult> ScanAsync(string sourceRoot, string destinationRoot, bool recursive,
-        IProgress<ScanProgress>? progress, CancellationToken cancellationToken);
+        IProgress<ScanProgress>? progress, CancellationToken cancellationToken,
+        ExclusionRules? exclusions = null);
 }
 
 public interface IClock
@@ -30,10 +31,12 @@ public sealed class PreviewService(IReadOnlyScanSource source, IClock clock)
 {
     public async Task<PreviewResult> CreateAsync(string sourceRoot, string destinationRoot, bool recursive,
         IReadOnlyList<OrganizationRule> rules, FolderMode mode, ConflictPolicy conflictPolicy,
-        IProgress<ScanProgress>? progress, CancellationToken cancellationToken)
+        IProgress<ScanProgress>? progress, CancellationToken cancellationToken,
+        ExclusionRules? exclusions = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var scan = await source.ScanAsync(sourceRoot, destinationRoot, recursive, progress, cancellationToken).ConfigureAwait(false);
+        var scan = await source.ScanAsync(sourceRoot, destinationRoot, recursive, progress, cancellationToken,
+            exclusions).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         var plan = OrganizationPlanner.Create(scan.SourceRoot, scan.DestinationRoot, scan.Files, rules,
             scan.OccupiedDestinations, mode, conflictPolicy, clock.UtcNow, cancellationToken);

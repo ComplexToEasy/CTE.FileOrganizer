@@ -11,7 +11,7 @@
             <Border Background="#FFF4CE" BorderBrush="#E0B000" BorderThickness="1" CornerRadius="4"
                     Padding="12,8" Margin="0,12,0,0" AutomationProperties.Name="Notice"
                     Visibility="{Binding HasNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <TextBlock Text="{Binding Notice}" TextWrapping="Wrap"
+                <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" Foreground="#3A2C00"
                            AutomationProperties.LiveSetting="Assertive" />
             </Border>
             <TextBlock Margin="0,4,0,12" TextWrapping="Wrap" Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
@@ -33,17 +33,25 @@
                 <TextBlock Text="Folder layout" VerticalAlignment="Center" Margin="0,0,6,0" />
                 <ComboBox ItemsSource="{Binding AvailableModes}" SelectedItem="{Binding SelectedMode}" Width="150" Margin="0,0,20,0" AutomationProperties.Name="Folder layout" />
                 <TextBlock Text="Conflicts" VerticalAlignment="Center" Margin="0,0,6,0" />
-                <ComboBox ItemsSource="{Binding AvailableConflicts}" SelectedItem="{Binding SelectedConflict}" Width="150" AutomationProperties.Name="Conflict policy" />
+                <ComboBox ItemsSource="{Binding AvailableConflicts}" SelectedItem="{Binding SelectedConflict}" Width="150" AutomationProperties.Name="Conflict policy" Margin="0,0,20,0" />
+                <TextBlock Text="Theme" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <ComboBox ItemsSource="{Binding ThemeOptions}" SelectedValuePath="Value"
+                          DisplayMemberPath="Label" SelectedValue="{Binding SelectedTheme, Mode=TwoWay}"
+                          Width="140" AutomationProperties.Name="Theme" />
             </StackPanel>
 
-            <StackPanel Orientation="Horizontal" Margin="0,8,0,8">
-                <Button Content="Check folders" IsEnabled="{Binding CanCheck}" Click="CheckFolders_Click" Padding="16,8" Margin="0,0,12,0" />
-                <Button Content="Scan &amp; Preview" IsEnabled="{Binding CanScan}" Click="Scan_Click" Padding="16,8" />
-                <Button Content="Cancel" IsEnabled="{Binding CanCancel}" Click="Cancel_Click" Padding="16,8" Margin="12,0,0,0" />
-                <Button Content="History" Click="History_Click" Padding="16,8" Margin="12,0,0,0" AutomationProperties.Name="Open history" />
-                <Button Content="Rules…" Click="Rules_Click" Padding="16,8" Margin="12,0,0,0" AutomationProperties.Name="Edit rules" />
-                <Button Content="Organize files" IsEnabled="False" Padding="16,8" Margin="12,0,0,0" ToolTip="Execution is not implemented in this build." />
-            </StackPanel>
+            <WrapPanel Margin="0,8,0,8">
+                <Button Content="Check folders" IsEnabled="{Binding CanCheck}" Click="CheckFolders_Click" Padding="16,8" Margin="0,0,12,4" />
+                <Button Content="Scan &amp; Preview" IsEnabled="{Binding CanScan}" Click="Scan_Click" Padding="16,8" Margin="0,0,12,4" />
+                <Button Content="Cancel" IsEnabled="{Binding CanCancel}" Click="Cancel_Click" Padding="16,8" Margin="0,0,12,4" />
+                <Button Content="History" Click="History_Click" Padding="16,8" Margin="0,0,12,4" AutomationProperties.Name="Open history" />
+                <Button Content="Recovery…" Click="Recovery_Click" Padding="16,8" Margin="0,0,12,4" AutomationProperties.Name="Inspect unfinished runs" />
+                <Button Content="Rules…" Click="Rules_Click" Padding="16,8" Margin="0,0,12,4" AutomationProperties.Name="Edit rules" />
+                <Button Content="Exclusions…" Click="Exclusions_Click" Padding="16,8" Margin="0,0,12,4" AutomationProperties.Name="Edit scan exclusions" />
+                <Button Content="Organize files" IsEnabled="{Binding CanOrganize}" Click="Organize_Click"
+                        Padding="16,8" Margin="0,0,0,4"
+                        ToolTip="Move the included files after a separate confirmation. Existing files are never overwritten." />
+            </WrapPanel>
 
             <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                 <Button Content="Select all" IsEnabled="{Binding CanSelectRows}" Click="SelectAll_Click" Padding="12,4" Margin="0,0,8,0" />

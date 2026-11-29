@@ -14,12 +14,16 @@ namespace CTE.FileOrganizer.Infrastructure;
 public sealed class SqliteJournal(string databasePath, IClock clock)
     : IOperationJournal, IJournalHistoryReader, IDisposable
 {
-    private const int SchemaVersion = 1;
+    private const int SchemaVersion = 2;
     private const int BusyTimeoutMilliseconds = 5_000;
     private const string OperationColumns = """
         operation_id, run_id, sequence, original_path, destination_path, source_volume_id,
         source_file_id, source_length, source_last_write_utc, sha256, matched_rule, status,
         created_utc, updated_utc, error_code, error_message
+        """;
+    private const string RunColumns = """
+        run_id, source_root, destination_root, conflict_policy, status, created_utc, updated_utc,
+        error_code, error_message, undo_of_run_id
         """;
     private readonly string fullPath = ValidatePath(databasePath);
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -27,33 +31,43 @@ public sealed class SqliteJournal(string databasePath, IClock clock)
 
     public Task InitializeAsync(CancellationToken cancellationToken) => InitializeCoreAsync(cancellationToken);
 
-    public Task<JournalRun> BeginRunAsync(NewJournalRun run, CancellationToken cancellationToken)
+    public async Task<JournalRun> BeginRunAsync(NewJournalRun run, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(run);
         var validation = JournalRules.Validate(run);
         if (validation is not null) throw new ArgumentException(validation, nameof(run));
         var now = clock.UtcNow.ToUniversalTime();
         var record = new JournalRun(run.RunId, run.SourceRoot, run.DestinationRoot, run.ConflictPolicy,
-            JournalRunStatus.Running, now, now, null, null);
-        return WriteAsync(
-            async (connection, transaction, token) =>
-            {
-                await ExecuteAsync(connection, transaction, """
-                    INSERT INTO runs (run_id, source_root, destination_root, conflict_policy, status,
-                        created_utc, updated_utc, error_code, error_message)
-                    VALUES ($id, $source, $destination, $policy, $status, $created, $updated, NULL, NULL);
-                    """, token,
-                    ("$id", run.RunId.ToString("D")),
-                    ("$source", run.SourceRoot),
-                    ("$destination", run.DestinationRoot),
-                    ("$policy", run.ConflictPolicy.ToString()),
-                    ("$status", record.Status.ToString()),
-                    ("$created", Format(record.CreatedUtc)),
-                    ("$updated", Format(record.UpdatedUtc))).ConfigureAwait(false);
-                return record;
-            },
-            (connection, expected, token) => VerifyRunAsync(connection, expected, token),
-            cancellationToken);
+            JournalRunStatus.Running, now, now, null, null, run.UndoOfRunId);
+        try
+        {
+            return await WriteAsync(
+                async (connection, transaction, token) =>
+                {
+                    await ExecuteAsync(connection, transaction, """
+                        INSERT INTO runs (run_id, source_root, destination_root, conflict_policy, status,
+                            created_utc, updated_utc, error_code, error_message, undo_of_run_id)
+                        VALUES ($id, $source, $destination, $policy, $status, $created, $updated, NULL, NULL, $undo);
+                        """, token,
+                        ("$id", run.RunId.ToString("D")),
+                        ("$source", run.SourceRoot),
+                        ("$destination", run.DestinationRoot),
+                        ("$policy", run.ConflictPolicy.ToString()),
+                        ("$status", record.Status.ToString()),
+                        ("$created", Format(record.CreatedUtc)),
+                        ("$updated", Format(record.UpdatedUtc)),
+                        ("$undo", run.UndoOfRunId?.ToString("D"))).ConfigureAwait(false);
+                    return record;
+                },
+                (connection, expected, token) => VerifyRunAsync(connection, expected, token),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (SqliteException ex) when (run.UndoOfRunId is not null && ex.SqliteErrorCode == 19)
+        {
+            // The partial unique index enforces one undo per original run even if two callers race
+            // past the read-only pre-check. Fail closed with a clear, non-retryable message.
+            throw new InvalidOperationException("This run has already been undone.", ex);
+        }
     }
 
     public Task<JournalOperation> AppendPendingOperationAsync(NewJournalOperation operation,
@@ -210,6 +224,20 @@ public sealed class SqliteJournal(string databasePath, IClock clock)
         return ReadAsync((connection, token) => ReadRunAsync(connection, null, runId, token), cancellationToken);
     }
 
+    public Task<JournalRun?> GetRunByUndoOfAsync(Guid originalRunId, CancellationToken cancellationToken)
+    {
+        if (originalRunId == Guid.Empty)
+            throw new ArgumentException("An original run identifier is required.", nameof(originalRunId));
+        return ReadAsync(async (connection, token) =>
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"SELECT {RunColumns} FROM runs WHERE undo_of_run_id = $id;";
+            command.Parameters.AddWithValue("$id", originalRunId.ToString("D"));
+            await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+            return await reader.ReadAsync(token).ConfigureAwait(false) ? ReadRun(reader) : null;
+        }, cancellationToken);
+    }
+
     public Task<IReadOnlyList<JournalOperation>> GetOperationsAsync(Guid runId,
         CancellationToken cancellationToken)
     {
@@ -231,9 +259,8 @@ public sealed class SqliteJournal(string databasePath, IClock clock)
         {
             var runs = new List<JournalRun>();
             await using var command = connection.CreateCommand();
-            command.CommandText = """
-                SELECT run_id, source_root, destination_root, conflict_policy, status,
-                       created_utc, updated_utc, error_code, error_message
+            command.CommandText = $"""
+                SELECT {RunColumns}
                 FROM runs WHERE status IN ($running, $recovery) ORDER BY created_utc, run_id;
                 """;
             command.Parameters.AddWithValue("$running", nameof(JournalRunStatus.Running));
@@ -267,7 +294,7 @@ public sealed class SqliteJournal(string databasePath, IClock clock)
             await using var command = connection.CreateCommand();
             command.CommandText = """
                 SELECT r.run_id, r.source_root, r.destination_root, r.conflict_policy, r.status,
-                       r.created_utc, r.updated_utc, r.error_code, r.error_message,
+                       r.created_utc, r.updated_utc, r.error_code, r.error_message, r.undo_of_run_id,
                        COUNT(o.operation_id),
                        COALESCE(SUM(CASE WHEN o.status = $completed THEN 1 ELSE 0 END), 0),
                        COALESCE(SUM(CASE WHEN o.status = $skipped THEN 1 ELSE 0 END), 0),
@@ -278,7 +305,7 @@ public sealed class SqliteJournal(string databasePath, IClock clock)
                        COALESCE(SUM(CASE WHEN o.status = $notExecuted THEN 1 ELSE 0 END), 0)
                 FROM runs r LEFT JOIN operations o ON o.run_id = r.run_id
                 GROUP BY r.run_id, r.source_root, r.destination_root, r.conflict_policy, r.status,
-                         r.created_utc, r.updated_utc, r.error_code, r.error_message
+                         r.created_utc, r.updated_utc, r.error_code, r.error_message, r.undo_of_run_id
                 ORDER BY r.created_utc DESC, r.run_id DESC
                 LIMIT $limit;
                 """;
@@ -294,14 +321,14 @@ public sealed class SqliteJournal(string databasePath, IClock clock)
             while (await reader.ReadAsync(token).ConfigureAwait(false))
             {
                 runs.Add(new(ReadRun(reader),
-                    ReadCount(reader, 9),
                     ReadCount(reader, 10),
                     ReadCount(reader, 11),
                     ReadCount(reader, 12),
                     ReadCount(reader, 13),
                     ReadCount(reader, 14),
                     ReadCount(reader, 15),
-                    ReadCount(reader, 16)));
+                    ReadCount(reader, 16),
+                    ReadCount(reader, 17)));
             }
             return runs.AsReadOnly();
         }, cancellationToken);
@@ -327,6 +354,8 @@ public sealed class SqliteJournal(string databasePath, IClock clock)
                 CultureInfo.InvariantCulture);
             if (version == 0)
                 await CreateSchemaAsync(connection, cancellationToken).ConfigureAwait(false);
+            else if (version == 1)
+                await MigrateVersion1Async(connection, cancellationToken).ConfigureAwait(false);
             else if (version != SchemaVersion)
                 throw new JournalUnavailableException(
                     $"The journal schema version {version} is not supported by this build.");
@@ -360,7 +389,8 @@ public sealed class SqliteJournal(string databasePath, IClock clock)
                 created_utc TEXT NOT NULL,
                 updated_utc TEXT NOT NULL,
                 error_code INTEGER NULL,
-                error_message TEXT NULL
+                error_message TEXT NULL,
+                undo_of_run_id TEXT NULL
             );
             """, cancellationToken).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, """
@@ -391,9 +421,31 @@ public sealed class SqliteJournal(string databasePath, IClock clock)
         await ExecuteAsync(connection, transaction,
             "CREATE INDEX ix_operations_run_sequence ON operations (run_id, sequence);",
             cancellationToken).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction,
+            "CREATE UNIQUE INDEX ix_runs_undo_of ON runs (undo_of_run_id) WHERE undo_of_run_id IS NOT NULL;",
+            cancellationToken).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, $"PRAGMA user_version = {SchemaVersion};",
             cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Additive migration from the original journal. Existing runs keep a null undo link; the unique
+    /// index prevents one original run from being undone twice.
+    /// </summary>
+    private static async Task MigrateVersion1Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await using var transaction =
+            (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction,
+            "ALTER TABLE runs ADD COLUMN undo_of_run_id TEXT NULL;", cancellationToken).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction,
+            "CREATE UNIQUE INDEX ix_runs_undo_of ON runs (undo_of_run_id) WHERE undo_of_run_id IS NOT NULL;",
+            cancellationToken).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, $"PRAGMA user_version = {SchemaVersion};",
+            cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        await VerifySchemaAsync(connection, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task VerifySchemaAsync(SqliteConnection connection, CancellationToken cancellationToken)
@@ -465,7 +517,7 @@ public sealed class SqliteJournal(string databasePath, IClock clock)
             actual.DestinationRoot != expected.DestinationRoot ||
             actual.ConflictPolicy != expected.ConflictPolicy || actual.CreatedUtc != expected.CreatedUtc ||
             actual.UpdatedUtc != expected.UpdatedUtc || actual.ErrorCode != expected.ErrorCode ||
-            actual.ErrorMessage != expected.ErrorMessage)
+            actual.ErrorMessage != expected.ErrorMessage || actual.UndoOfRunId != expected.UndoOfRunId)
             throw new JournalUnavailableException("The journal run write could not be verified.");
     }
 
@@ -490,9 +542,8 @@ public sealed class SqliteJournal(string databasePath, IClock clock)
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = """
-            SELECT run_id, source_root, destination_root, conflict_policy, status,
-                   created_utc, updated_utc, error_code, error_message
+        command.CommandText = $"""
+            SELECT {RunColumns}
             FROM runs WHERE run_id = $id;
             """;
         command.Parameters.AddWithValue("$id", runId.ToString("D"));
@@ -509,7 +560,8 @@ public sealed class SqliteJournal(string databasePath, IClock clock)
         ReadTimestamp(reader, 5),
         ReadTimestamp(reader, 6),
         reader.IsDBNull(7) ? null : reader.GetInt32(7),
-        reader.IsDBNull(8) ? null : reader.GetString(8));
+        reader.IsDBNull(8) ? null : reader.GetString(8),
+        reader.IsDBNull(9) ? null : Guid.Parse(reader.GetString(9)));
 
     private static async Task<JournalOperation?> ReadOperationAsync(SqliteConnection connection,
         SqliteTransaction? transaction, Guid operationId, CancellationToken cancellationToken)

@@ -7,12 +7,13 @@ using Microsoft.Win32.SafeHandles;
 namespace CTE.FileOrganizer.Infrastructure;
 
 /// <summary>
-/// Prepares a stable source handle and, only after the executor has journaled Pending, creates
-/// missing destination folders and invokes the guarded no-replace mover. This factory is not
-/// registered in the WPF app; it still requires NTFS race/crash validation before use.
+/// Prepares a stable source handle and, only after the executor has journaled Pending, optionally
+/// creates missing destination folders and invokes the guarded no-replace mover. Undo sets
+/// <paramref name="createDestinationDirectories"/> to false so a removed original folder is a skip,
+/// not a new directory. This factory still requires NTFS race/crash validation before release.
 /// </summary>
-public sealed class WindowsPreparedMoveFactory(RootValidator rootValidator, IRootInspection inspection)
-    : IPreparedMoveFactory
+public sealed class WindowsPreparedMoveFactory(RootValidator rootValidator, IRootInspection inspection,
+    bool createDestinationDirectories = true) : IPreparedMoveFactory
 {
     public async Task<IPreparedMove> PrepareAsync(OrganizationPlan plan, PlannedOperation operation,
         CancellationToken cancellationToken)
@@ -89,7 +90,7 @@ public sealed class WindowsPreparedMoveFactory(RootValidator rootValidator, IRoo
                 throw new IOException("The source file changed while it was being verified.");
 
             return new PreparedMove(plan, operation, sourceChain, destinationChain, sourceStream, hash,
-                protectedSubtrees, protectedExactRoots);
+                protectedSubtrees, protectedExactRoots, createDestinationDirectories);
         }
         catch
         {
@@ -104,7 +105,7 @@ public sealed class WindowsPreparedMoveFactory(RootValidator rootValidator, IRoo
     private sealed class PreparedMove(OrganizationPlan plan, PlannedOperation operation,
         WindowsMoveDirectoryChain sourceChain, WindowsMoveDirectoryChain destinationChain,
         FileStream sourceStream, string sha256, IReadOnlyList<string> protectedSubtrees,
-        IReadOnlyList<string> protectedExactRoots) : IPreparedMove
+        IReadOnlyList<string> protectedExactRoots, bool createDestinationDirectories) : IPreparedMove
     {
         private readonly List<SafeFileHandle> destinationChildren = [];
         private bool committed;
@@ -174,6 +175,9 @@ public sealed class WindowsPreparedMoveFactory(RootValidator rootValidator, IRoo
             var destinationParent = Path.GetDirectoryName(operation.Destination!)!;
             var relative = Path.GetRelativePath(plan.DestinationRoot, destinationParent);
             if (relative == ".") return Task.FromResult(destinationChain.Leaf);
+            if (!createDestinationDirectories)
+                throw new IOException(
+                    "The destination folder is missing; undo does not create folders.");
             if (!WindowsPathPolicy.TryNormalize(destinationParent, out var normalizedParent) ||
                 !WindowsPathPolicy.IsSameOrDescendant(normalizedParent, plan.DestinationRoot))
                 throw new IOException("The destination parent is outside the reviewed root.");

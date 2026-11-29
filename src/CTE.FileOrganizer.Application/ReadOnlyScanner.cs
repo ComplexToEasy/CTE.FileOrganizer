@@ -26,8 +26,10 @@ public sealed class ReadOnlyScanner(RootValidator validator, ISafeScanFileSystem
         { ".git", ".svn", ".hg", "node_modules", ".vs" };
 
     public async Task<ScanResult> ScanAsync(string sourceRoot, string destinationRoot, bool recursive,
-        IProgress<ScanProgress>? progress, CancellationToken cancellationToken)
+        IProgress<ScanProgress>? progress, CancellationToken cancellationToken,
+        ExclusionRules? exclusions = null)
     {
+        var excluded = exclusions ?? ExclusionRules.None;
         var validation = await validator.ValidateAsync(sourceRoot, destinationRoot, cancellationToken).ConfigureAwait(false);
         if (!validation.IsValid) throw new InvalidOperationException(validation.Reason);
         var source = validation.Source!;
@@ -65,7 +67,8 @@ public sealed class ReadOnlyScanner(RootValidator validator, ISafeScanFileSystem
                 }
                 if (entry.IsDirectory)
                 {
-                    if (!recursive || ExcludedNames.Contains(entry.Name)) continue;
+                    if (!recursive || ExcludedNames.Contains(entry.Name) || excluded.ExcludesFolder(entry.Name))
+                        continue;
                     if (WindowsPathPolicy.IsSameOrDescendant(path, destination) && !string.Equals(source, destination, StringComparison.OrdinalIgnoreCase)) continue;
                     if (string.Equals(directory, source, StringComparison.OrdinalIgnoreCase) &&
                         string.Equals(source, destination, StringComparison.OrdinalIgnoreCase) &&
@@ -82,6 +85,7 @@ public sealed class ReadOnlyScanner(RootValidator validator, ISafeScanFileSystem
                     issues.Add(new(path, "File metadata or identity could not be verified."));
                     continue;
                 }
+                if (excluded.ExcludesFile(entry.Snapshot.Extension)) continue;
                 files.Add(entry.Snapshot);
                 bytes = checked(bytes + entry.Snapshot.SizeBytes);
                 progress?.Report(new(files.Count, bytes));

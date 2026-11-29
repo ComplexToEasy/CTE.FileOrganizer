@@ -43,12 +43,30 @@ public sealed record ExecutionReport(Guid? RunId, JournalRunStatus? Status, int 
     public bool RootChanged { get; init; }
 }
 
+/// <summary>Plain-language execution outcome. It never claims a partial run succeeded.</summary>
+public static class ExecutionReportText
+{
+    public static string Describe(ExecutionReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        var counts = $"{report.Moved} moved, {report.Skipped} skipped, {report.Failed} failed";
+        if (report.RecoveryRequired)
+            return $"Stopped: {counts}. Manual recovery is required before another run.";
+        if (report.RootChanged)
+            return $"Stopped because the reviewed folders changed. {counts}. Scan again before continuing.";
+        if (report.Cancelled)
+            return $"Cancelled after {counts}. Scan again to continue.";
+        return $"Finished: {counts}.";
+    }
+}
+
 /// <summary>Sequential journal-first execution for a fresh, explicitly confirmed reviewed plan.</summary>
 public sealed class PlanExecutor(IOperationJournal journal, IExecutionLeaseProvider leases,
     IPreparedMoveFactory moves)
 {
     public async Task<ExecutionReport> ExecuteAsync(PlanReview review, Guid currentSettingsRevision,
-        bool userConfirmed, IProgress<ExecutionProgress>? progress, CancellationToken cancellationToken)
+        bool userConfirmed, IProgress<ExecutionProgress>? progress, CancellationToken cancellationToken,
+        Guid? undoOfRunId = null)
     {
         ArgumentNullException.ThrowIfNull(review);
         if (!userConfirmed) throw new InvalidOperationException("Execution requires explicit user confirmation.");
@@ -74,7 +92,7 @@ public sealed class PlanExecutor(IOperationJournal journal, IExecutionLeaseProvi
         await journal.InitializeAsync(cancellationToken).ConfigureAwait(false);
         var runId = Guid.NewGuid();
         await journal.BeginRunAsync(new(runId, review.Plan.SourceRoot, review.Plan.DestinationRoot,
-            review.Plan.ConflictPolicy), cancellationToken).ConfigureAwait(false);
+            review.Plan.ConflictPolicy, undoOfRunId), cancellationToken).ConfigureAwait(false);
         var moved = 0;
         var skipped = 0;
         var failed = 0;
@@ -101,6 +119,17 @@ public sealed class PlanExecutor(IOperationJournal journal, IExecutionLeaseProvi
                 {
                     await journal.MarkOperationAsync(pending.OperationId, JournalOperationStatus.Skipped,
                         null, null, prepared.Reason, CancellationToken.None).ConfigureAwait(false);
+                    skipped++;
+                }
+                else if (operation.ExpectedSha256 is not null &&
+                         !string.Equals(prepared.Sha256, operation.ExpectedSha256,
+                             StringComparison.OrdinalIgnoreCase))
+                {
+                    // Used by undo: the file must still be the exact bytes recorded by the original
+                    // run. A mismatch is skipped, never moved, and never treated as success.
+                    await journal.MarkOperationAsync(pending.OperationId, JournalOperationStatus.Skipped,
+                        null, null, "The file no longer matches the recorded hash.",
+                        CancellationToken.None).ConfigureAwait(false);
                     skipped++;
                 }
                 else
@@ -209,5 +238,6 @@ public sealed class PlanExecutor(IOperationJournal journal, IExecutionLeaseProvi
         !string.Equals(sourcePath, destinationPath, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(Path.GetFileName(sourcePath), operation.Source.FileName, StringComparison.Ordinal) &&
         string.Equals(operation.Source.VolumeId, expectedVolume, StringComparison.OrdinalIgnoreCase) &&
-        !string.IsNullOrWhiteSpace(operation.Source.FileId);
+        !string.IsNullOrWhiteSpace(operation.Source.FileId) &&
+        (operation.ExpectedSha256 is null || JournalRules.IsSha256(operation.ExpectedSha256));
 }

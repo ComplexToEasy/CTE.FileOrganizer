@@ -14,12 +14,13 @@ public sealed class WindowsSafeScanSource(RootValidator validator, IReadOnlyColl
         outputDirectories ?? BuiltInRules.Create().Select(rule => rule.Category).ToArray();
 
     public Task<ScanResult> ScanAsync(string sourceRoot, string destinationRoot, bool recursive,
-        IProgress<ScanProgress>? progress, CancellationToken cancellationToken) =>
+        IProgress<ScanProgress>? progress, CancellationToken cancellationToken,
+        ExclusionRules? exclusions = null) =>
         Task.Run(async () =>
         {
             using var fileSystem = new WindowsSafeScanFileSystem();
             var scanner = new ReadOnlyScanner(validator, fileSystem, outputs);
-            return await scanner.ScanAsync(sourceRoot, destinationRoot, recursive, progress, cancellationToken)
-                .ConfigureAwait(false);
+            return await scanner.ScanAsync(sourceRoot, destinationRoot, recursive, progress, cancellationToken,
+                exclusions).ConfigureAwait(false);
         }, cancellationToken);
 }

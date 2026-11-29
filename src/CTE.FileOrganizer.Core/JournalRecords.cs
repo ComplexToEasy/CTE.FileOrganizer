@@ -18,7 +18,7 @@ public enum JournalOperationStatus
 
 /// <summary>Immutable input for a new journaled run. The journal assigns timestamps and status.</summary>
 public sealed record NewJournalRun(Guid RunId, string SourceRoot, string DestinationRoot,
-    ConflictPolicy ConflictPolicy);
+    ConflictPolicy ConflictPolicy, Guid? UndoOfRunId = null);
 
 /// <summary>Immutable input for a pending operation. The journal assigns its sequence and timestamps.</summary>
 public sealed record NewJournalOperation(Guid OperationId, Guid RunId, string OriginalPath,
@@ -27,7 +27,7 @@ public sealed record NewJournalOperation(Guid OperationId, Guid RunId, string Or
 
 public sealed record JournalRun(Guid RunId, string SourceRoot, string DestinationRoot,
     ConflictPolicy ConflictPolicy, JournalRunStatus Status, DateTimeOffset CreatedUtc,
-    DateTimeOffset UpdatedUtc, int? ErrorCode, string? ErrorMessage);
+    DateTimeOffset UpdatedUtc, int? ErrorCode, string? ErrorMessage, Guid? UndoOfRunId = null);
 
 public sealed record JournalOperation(Guid OperationId, Guid RunId, int Sequence, string OriginalPath,
     string DestinationPath, string SourceVolumeId, string SourceFileId, long SourceLength,
@@ -61,6 +61,7 @@ public static class JournalRules
         if (!IsPath(run.SourceRoot)) return "A valid source root is required.";
         if (!IsPath(run.DestinationRoot)) return "A valid destination root is required.";
         if (!Enum.IsDefined(run.ConflictPolicy)) return "A supported conflict policy is required.";
+        if (run.UndoOfRunId == Guid.Empty) return "An undo link cannot be empty.";
         return null;
     }
 
