@@ -92,6 +92,37 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void Saving_defaults_resets_preferences_and_leaves_the_journal_intact()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+        var journalBytes = new byte[] { 9, 8, 7, 6 };
+        File.WriteAllBytes(JournalPath, journalBytes);
+        var store = new JsonSettingsStore(SettingsPath);
+        store.Save(AppSettings.CreateDefault() with
+        {
+            Recursive = false,
+            Mode = FolderMode.CategoryYearMonth,
+            ConflictPolicy = ConflictPolicy.RenameIncoming,
+            Theme = AppTheme.Dark,
+            Exclusions = ExclusionRules.Create(["tmp"], ["Archive"])
+        });
+
+        store.Save(AppSettings.CreateDefault());
+        var result = store.Load();
+
+        Assert.Null(result.Warning);
+        Assert.True(result.Settings.Recursive);
+        Assert.Equal(FolderMode.Category, result.Settings.Mode);
+        Assert.Equal(ConflictPolicy.Skip, result.Settings.ConflictPolicy);
+        Assert.Equal(AppTheme.System, result.Settings.Theme);
+        Assert.Empty(result.Settings.Exclusions.Extensions);
+        Assert.Empty(result.Settings.Exclusions.FolderNames);
+        Assert.Equal(BuiltInRules.Create().Select(rule => rule.Name),
+            result.Settings.Rules.Select(rule => rule.Name));
+        Assert.Equal(journalBytes, File.ReadAllBytes(JournalPath));
+    }
+
+    [Fact]
     public void Corrupt_settings_use_defaults_and_do_not_touch_the_journal()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);

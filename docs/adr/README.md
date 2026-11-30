@@ -10,3 +10,5 @@ Superseding decisions:
   execution and scope-change design records.
 - ADR 0018 defines hash-bound, non-creating, repeatable partial undo.
 - ADR 0019 defines the self-contained local package and checksum workflow.
+- ADR 0020 adds local-only Settings and About screens, including a preference reset that cannot erase
+  the journal.

@@ -99,6 +99,23 @@ developer-host observations, not universal benchmarks or clean-machine results. 
 run created 100,000 tiny synthetic files in one directory; it does not cover large file contents,
 deep trees, antivirus interference or low-memory conditions.
 
+## Developer-host UI smoke (2026-11-30)
+
+This is not a clean-machine gate. On Windows x64 build 26200 with .NET SDK 11.0.100/runtime 10.0.15,
+the Release build was launched and its top-level windows were captured with `PrintWindow`:
+
+- Main window at 1200x800, plus Rules, Exclusions, Settings, About, History and Recovery at their
+  default sizes, all in the system dark theme.
+- Every window rendered and closed cleanly; the process exited with code 0.
+- `settings.json` did not exist before or after opening and closing Settings and About, so no
+  preference was written.
+- Fixed a duplicated Rules guidance line, clipped History/Recovery headers and a main-window subtitle
+  that still said scanning changes nothing.
+
+Not covered: the Settings reset confirmation or Save path, theme switching, light theme, 150/200%
+DPI, keyboard-only and screen-reader use, and any scan, organize or undo action. The packaged ZIP was
+not launched; this used the Release build output only.
+
 ## Clean-machine gate checklist
 
 Not yet run. Execute on a clean Windows 11 x64 VM with no .NET SDK, no developer tools and no network.
@@ -111,7 +128,8 @@ Not yet run. Execute on a clean Windows 11 x64 VM with no .NET SDK, no developer
 - [ ] Organize a synthetic run, then undo it; confirm the original content returns and the original
       path is never overwritten. Repeat undo after re-occupying one original path; confirm only the
       remaining files move.
-- [ ] Open the main window, Rules, Exclusions, History and Recovery; confirm they render and close cleanly.
+- [ ] Open the main window, Rules, Exclusions, Settings, About, History and Recovery; confirm they render and close cleanly.
+- [ ] In Settings, confirm Cancel changes nothing, a theme-only save keeps the preview, and a confirmed reset restores built-in rules and empty exclusions while the History window still shows previous runs.
 - [ ] Switch all three themes at 100/150/200% DPI; confirm no clipped critical action.
 - [ ] Confirm a corrupt settings file falls back to defaults with a warning and preserves history.
 - [ ] Record the package checksum and license/privacy notices actually shipped.
@@ -128,10 +146,11 @@ Not yet run. Execute on a clean Windows 11 x64 VM with no .NET SDK, no developer
 
 | Gate | Status | Evidence / blocker |
 |---|---|---|
-| Safety tests on Windows 11 NTFS | Partial | 190 unit, 53 integration and 67 Windows cases pass on this host. The tests use synthetic fixtures; a real Windows 11 clean-machine run is unexecuted. |
+| Safety tests on Windows 11 NTFS | Partial | 190 unit, 54 integration and 67 Windows cases pass on this host. The tests use synthetic fixtures; a real Windows 11 clean-machine run is unexecuted. |
 | Crash injection at journal boundaries | Partial | The automated matrix, including two undo boundaries, passes; no real process kill, power loss or disk-full run. |
 | Crash injection during undo | Partial | Two modelled undo boundaries pass; no real interrupted undo, power loss or disk-full run. |
 | 10k/100k scan performance and memory | Partial | Both sizes pass read-only and cancellation checks on this host; 100k took 18.7 s, +108.3 MB managed heap and 198.2 MB peak working set. No clean-machine or low-memory run. |
+| Developer-host UI smoke | Partial | All top-level windows opened and closed cleanly at default size in the system dark theme; no preference was written. Reset/save, DPI, keyboard, screen-reader, light-theme and execution flows are unexercised. |
 | Clean-machine smoke test | Not run | Checklist above is unexecuted. |
 | Packaging, signing and notices | Partial | A self-contained local ZIP, checksum, privacy notice and third-party notices were produced. The package is unsigned and has not been launched on a clean machine. |
 | Execution and undo enabled | Yes, unsigned RC | The app registers the executor and undo service; both require explicit confirmation. Not certified for release. |

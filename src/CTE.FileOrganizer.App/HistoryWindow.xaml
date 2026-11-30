@@ -38,7 +38,7 @@
                     <DataGridTextColumn Header="Attention" Binding="{Binding Attention}" Width="120" />
                     <DataGridTextColumn Header="Files" Binding="{Binding Total}" Width="60" />
                     <DataGridTextColumn Header="Done" Binding="{Binding Completed}" Width="60" />
-                    <DataGridTextColumn Header="Skipped" Binding="{Binding Skipped}" Width="70" />
+                    <DataGridTextColumn Header="Skipped" Binding="{Binding Skipped}" Width="80" />
                     <DataGridTextColumn Header="Failed" Binding="{Binding Failed}" Width="60" />
                     <DataGridTextColumn Header="Source" Binding="{Binding Source}" Width="2*" />
                     <DataGridTextColumn Header="Destination" Binding="{Binding Destination}" Width="2*" />

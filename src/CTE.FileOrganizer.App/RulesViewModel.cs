@@ -76,8 +76,7 @@ public sealed class RuleRow : INotifyPropertyChanged
 public sealed class RulesViewModel : INotifyPropertyChanged
 {
     private RuleRow? selectedRow;
-    private string status = "Rules are evaluated in order; the first enabled match wins. " +
-                            "Disabled rules are ignored.";
+    private string status = string.Empty;
     private IReadOnlyList<OrganizationRule>? result;
 
     public RulesViewModel(IReadOnlyList<OrganizationRule> rules)

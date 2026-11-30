@@ -15,7 +15,7 @@
                            AutomationProperties.LiveSetting="Assertive" />
             </Border>
             <TextBlock Margin="0,4,0,12" TextWrapping="Wrap" Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
-                       Text="Scan a folder and preview how files can be organized by category or date, without changing anything." />
+                       Text="Scan a folder, review a read-only preview, then organize only the files you confirm. Existing files are never overwritten." />
             <TextBlock Margin="0,8,0,20" TextWrapping="Wrap" Text="{Binding Status}" AutomationProperties.LiveSetting="Polite" />
             <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -48,6 +48,8 @@
                 <Button Content="Recovery…" Click="Recovery_Click" Padding="16,8" Margin="0,0,12,4" AutomationProperties.Name="Inspect unfinished runs" />
                 <Button Content="Rules…" Click="Rules_Click" Padding="16,8" Margin="0,0,12,4" AutomationProperties.Name="Edit rules" />
                 <Button Content="Exclusions…" Click="Exclusions_Click" Padding="16,8" Margin="0,0,12,4" AutomationProperties.Name="Edit scan exclusions" />
+                <Button Content="Settings…" Click="Settings_Click" Padding="16,8" Margin="0,0,12,4" AutomationProperties.Name="Open settings" />
+                <Button Content="About…" Click="About_Click" Padding="16,8" Margin="0,0,12,4" AutomationProperties.Name="About this app" />
                 <Button Content="Organize files" IsEnabled="{Binding CanOrganize}" Click="Organize_Click"
                         Padding="16,8" Margin="0,0,0,4"
                         ToolTip="Move the included files after a separate confirmation. Existing files are never overwritten." />

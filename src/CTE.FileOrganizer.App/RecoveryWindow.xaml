@@ -19,7 +19,7 @@
         </StackPanel>
         <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="360" />
+                <ColumnDefinition Width="320" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <DockPanel Grid.Column="0" Margin="0,0,16,0">
@@ -78,13 +78,16 @@
                           AutoGenerateColumns="False" EnableRowVirtualization="True" CanUserAddRows="False"
                           AutomationProperties.Name="Recovery operations">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="#" Binding="{Binding Sequence}" Width="50" />
-                        <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="180" />
-                        <DataGridTextColumn Header="Original path" Binding="{Binding Original}" Width="2*" />
-                        <DataGridTextColumn Header="Destination path" Binding="{Binding Destination}" Width="2*" />
-                        <DataGridTextColumn Header="Rule" Binding="{Binding Rule}" Width="*" />
-                        <DataGridTextColumn Header="Updated" Binding="{Binding Updated}" Width="130" />
-                        <DataGridTextColumn Header="Journal note" Binding="{Binding Error}" Width="2*" />
+                        <DataGridTextColumn Header="#" Binding="{Binding Sequence}" Width="40" />
+                        <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="160" />
+                        <DataGridTextColumn Header="Original" Binding="{Binding Original}" Width="2*"
+                                            MinWidth="100" />
+                        <DataGridTextColumn Header="Destination" Binding="{Binding Destination}" Width="2*"
+                                            MinWidth="100" />
+                        <DataGridTextColumn Header="Rule" Binding="{Binding Rule}" Width="80" MinWidth="60" />
+                        <DataGridTextColumn Header="Updated" Binding="{Binding Updated}" Width="110" />
+                        <DataGridTextColumn Header="Note" Binding="{Binding Error}" Width="2*"
+                                            MinWidth="90" />
                     </DataGrid.Columns>
                 </DataGrid>
             </DockPanel>

@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private readonly ISettingsStore settingsStore;
     private readonly CancellationTokenSource cancellation = new();
     private AppSettings settings;
+    private bool applyingSettings;
 
     public MainWindow()
     {
@@ -58,6 +59,7 @@ public partial class MainWindow : Window
 
     private void OnPreferenceChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (applyingSettings) return;
         if (e.PropertyName is nameof(OrganizerViewModel.SelectedTheme))
             ThemeService.Apply(viewModel.SelectedTheme);
 
@@ -185,4 +187,19 @@ public partial class MainWindow : Window
         viewModel.ApplyExclusions(window.Result);
         SavePreferences();
     }
+
+    private void Settings_Click(object sender, RoutedEventArgs e)
+    {
+        var window = new SettingsWindow(settings) { Owner = this };
+        if (window.ShowDialog() != true || window.Result is null) return;
+        settings = window.Result;
+        applyingSettings = true;
+        try { viewModel.ApplySettings(settings, invalidatePreviewOnScanChange: true); }
+        finally { applyingSettings = false; }
+        ThemeService.Apply(settings.Theme);
+        SavePreferences();
+    }
+
+    private void About_Click(object sender, RoutedEventArgs e) =>
+        new AboutWindow { Owner = this }.ShowDialog();
 }

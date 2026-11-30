@@ -81,7 +81,7 @@ public sealed record CategoryOption(string Label, string? Value);
 /// <summary>One appearance choice shown in the toolbar.</summary>
 public sealed record ThemeOption(string Label, AppTheme Value);
 
-/// <summary>Folder selection, preliminary validation and a read-only preview. Execution is not implemented.</summary>
+/// <summary>Folder selection, preliminary validation, a read-only preview and explicitly confirmed execution.</summary>
 public sealed class OrganizerViewModel : INotifyPropertyChanged
 {
     private static readonly IReadOnlyList<FolderMode> Modes = Enum.GetValues<FolderMode>();
@@ -240,10 +240,20 @@ public sealed class OrganizerViewModel : INotifyPropertyChanged
         Changed(nameof(IsFilterActive));
     }
 
-    /// <summary>Applies loaded preferences before the first scan without clearing a preview.</summary>
-    public void ApplySettings(AppSettings settings)
+    /// <summary>
+    /// Applies loaded or edited preferences. Startup applies them before the first scan without
+    /// clearing anything. A dialog save passes <paramref name="invalidatePreviewOnScanChange"/> so a
+    /// changed rule, exclusion or scan option cannot leave an older preview actionable; a theme-only
+    /// change keeps the review.
+    /// </summary>
+    public void ApplySettings(AppSettings settings, bool invalidatePreviewOnScanChange = false)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        var scanChanged = recursive != settings.Recursive ||
+                          selectedMode != settings.Mode ||
+                          selectedConflict != settings.ConflictPolicy ||
+                          !ReferenceEquals(rules, settings.Rules) ||
+                          !ReferenceEquals(exclusions, settings.Exclusions);
         rules = settings.Rules;
         exclusions = settings.Exclusions;
         recursive = settings.Recursive;
@@ -256,6 +266,7 @@ public sealed class OrganizerViewModel : INotifyPropertyChanged
         Changed(nameof(SelectedMode));
         Changed(nameof(SelectedConflict));
         Changed(nameof(SelectedTheme));
+        if (invalidatePreviewOnScanChange && scanChanged) Invalidate();
     }
 
     /// <summary>Replaces the rule list and invalidates any preview built with the previous rules.</summary>

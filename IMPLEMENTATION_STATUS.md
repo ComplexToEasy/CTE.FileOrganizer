@@ -101,6 +101,10 @@ Added automated crash-injection coverage at the journal boundaries without enabl
 
 Extended the synthetic large-scan test to measure memory and to support the 100,000-entry case through `CTE_FILE_ORGANIZER_PERF_FILE_COUNT` without slowing the default suite. It verifies that scanning creates no destination folder and that cancellation leaves every file in place, then records elapsed time, managed-heap change and working set. On Windows x64 build 26200 with .NET SDK 11.0.100/runtime 10.0.15: 10,000 entries completed in 1.8 s (5,415 files/s) with a +10.8 MB managed heap and 84.8 MB peak; 100,000 entries completed in 18.7 s (5,336 files/s) with a +108.3 MB managed heap and 198.2 MB peak. Both runs passed. These are single-host observations and do not cover a clean machine, low memory, large file contents, deep trees or antivirus interference.
 
+Added local-only Settings and About screens. Settings edits theme, recursive default, layout and conflict policy, shows the app-owned preferences, journal and lease paths, and offers a confirmed reset of all preferences to safe defaults, including built-in rules and empty exclusions. The reset never opens, prunes or deletes the journal, history or user files, and nothing is persisted until Save settings. A scan-affecting settings change invalidates the preview; a theme-only change keeps the current review. About is read-only and shows the assembly version, privacy summary, undo/recovery limits, an unsigned-build warning and third-party notice summary. The App assembly is intentionally not referenced by test projects, so these dialogs compile but have no automated UI tests. See ADR 0020.
+
+Smoke-tested the Release build on this host. The main window and the Rules, Exclusions, Settings, About, History and Recovery windows opened and closed cleanly in the system dark theme; the process exited with code 0. `settings.json` did not exist before or after opening Settings and About, so no preference was written. The pass exposed and fixed a duplicated Rules guidance line, clipped History/Recovery column headers and a stale main-window subtitle that still claimed scanning changes nothing. The reset confirmation/Save path, theme switching, light theme, 150/200% DPI, keyboard-only and screen-reader use, scan/execute/undo flows and the packaged ZIP were not exercised. This is not a clean-machine gate.
+
 ## Current status — 2026-11-30
 
 Phases 1–3 are implemented in source. The WPF shell can check roots, scan, preview, filter, include rows, execute a reviewed plan after a separate confirmation, inspect local history and recovery, export CSV, and undo a completed run in reverse order. Undo is hash-bound, never overwrites or deletes, does not create missing original folders, and can be repeated for files left in place. Settings schema is version 3; the journal schema is version 3.
@@ -108,13 +112,13 @@ Phases 1–3 are implemented in source. The WPF shell can check roots, scan, pre
 Verification on Windows x64 build 26200 with .NET SDK 11.0.100/runtime 10.0.15:
 
 - `dotnet build CTE.FileOrganizer.sln -c Release --no-restore` — succeeded, 0 warnings, 0 errors.
-- `dotnet test CTE.FileOrganizer.sln -c Release --no-build --no-restore` — passed 190 unit, 53 integration and 67 Windows cases.
+- `dotnet test CTE.FileOrganizer.sln -c Release --no-build --no-restore` — passed 190 unit, 54 integration and 67 Windows cases.
 - `pwsh -NoProfile -File scripts/publish.ps1` — produced `artifacts/CTE.FileOrganizer-win-x64.zip` (66,560,645 bytes) and SHA-256 `2e286b431ee0356ec1673fafad5c43b630c8cce43c5337c9c058dd9fe153f24b` with `Signed: no`, `Uploaded: no`.
 
 Known limits and open gates:
 
 - The tests use synthetic fixtures in temporary or Public Documents folders. They are not a Windows 11 clean-machine certification.
 - A real process kill, power loss, disk-full journal write, real interrupted undo and a true two-process race have not been run.
-- The package is unsigned and has never been launched; the WPF windows and DPI/theme behaviour have not been manually smoke-tested.
+- The package is unsigned. The Release build output and all top-level windows were launched once on this host, but the packaged ZIP, reset/Save path, light theme, 150/200% DPI, keyboard/screen-reader use, scan/execute/undo flows and a clean machine were not exercised.
 - The 10,000-entry and 100,000-entry scan measurements now run on this host only. The 100,000-entry case recorded 18.7 s (5,336 files/s), a +108.3 MB managed-heap change and a 198.2 MB peak working set. Clean-machine, low-memory and deep-tree cases have not been run.
 - No upload, signing, publication or deployment was performed. Distribution requires owner authorization and external release review.

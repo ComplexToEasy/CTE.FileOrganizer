@@ -1,0 +1,37 @@
+<Window x:Class="CTE.FileOrganizer.App.AboutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="About — CTE File Organizer" Width="600" Height="560" MinWidth="480" MinHeight="420"
+        WindowStartupLocation="CenterOwner">
+    <DockPanel Margin="20">
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right"
+                    Margin="0,12,0,0">
+            <Button Content="Close" IsCancel="True" IsDefault="True" Padding="24,8" />
+        </StackPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <TextBlock Text="CTE File Organizer" FontSize="28" FontWeight="SemiBold" />
+                <TextBlock x:Name="VersionText" Margin="0,4,0,0" Foreground="Gray" />
+                <TextBlock Text="Complex To Easy · Windows desktop utility" Margin="0,2,0,0" />
+                <TextBlock Margin="0,16,0,0" TextWrapping="Wrap"
+                           Text="A local tool for previewing and organizing files by rule. Scanning and preview are read-only. Moving files requires a reviewed plan and a separate confirmation, and every move is journaled." />
+
+                <TextBlock Text="Privacy" FontSize="16" FontWeight="SemiBold" Margin="0,20,0,0" />
+                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap"
+                           Text="No account, network request, telemetry, advertising or auto-updater. Preferences and the operation journal stay under your local app-data folder. The journal stores paths, metadata and errors, not file contents. History CSV export is opt-in and contains full paths, so treat it as personal data." />
+
+                <TextBlock Text="Files, undo and recovery" FontSize="16" FontWeight="SemiBold" Margin="0,20,0,0" />
+                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap"
+                           Text="Files are moved only on the same volume and are never overwritten. Undo is best effort, is not a backup, and may report a partial result when an original path is occupied or a file changed. An unfinished run is shown on startup and in Recovery… for manual inspection; the app never guesses that an uncertain move succeeded." />
+
+                <TextBlock Text="Unsigned build" FontSize="16" FontWeight="SemiBold" Margin="0,20,0,0" />
+                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap"
+                           Text="This release candidate is not code-signed. Windows may show a SmartScreen or publisher prompt. Do not disable security protections; verify the SHA-256 checksum and the publisher before running a downloaded package." />
+
+                <TextBlock Text="Third-party notices" FontSize="16" FontWeight="SemiBold" Margin="0,20,0,0" />
+                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap"
+                           Text="Built with .NET 10 and WPF (MIT), Microsoft.Data.Sqlite (MIT) and SQLitePCLRaw (Apache-2.0; SQLite is public domain). The package includes THIRD-PARTY-NOTICES.md and PRIVACY.md." />
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>
