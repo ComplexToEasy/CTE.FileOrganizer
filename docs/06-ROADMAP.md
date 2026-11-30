@@ -19,9 +19,10 @@ Performance measurements, clean machine test, dependency/license/security review
 Phases 1–3 are implemented in source: read-only preview, journaled execution behind explicit
 confirmation, recovery inspection, history, CSV export, settings, rules, exclusions, themes and
 hash-bound repeatable undo. Phase 4 is partly prepared: a self-contained x64 ZIP, SHA-256 checksum,
-privacy notice and third-party notices are produced locally. The package is unsigned and has not been
-launched on a clean machine. Real process-kill, power-loss, disk-full, multi-process and Windows 11
-clean-machine gates remain open. See `docs/05-TESTING.md` for the exact gate status.
+privacy notice and third-party notices are produced locally. The package is unsigned and has only been
+launched on a developer host, not a clean machine. Real process-kill, power-loss, disk-full,
+multi-process and Windows 11 clean-machine gates remain open. See `docs/05-TESTING.md` for the exact
+gate status.
 
 ## Distribution proposal
 Product page on https://www.complextoeasy.com with download, screenshots, changelog, system requirements, privacy notice, support/feedback contact and checksum. GitHub Releases optional; decide source-code visibility and product license with owner. No auto-update in MVP. User approves all external publication.

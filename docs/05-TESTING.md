@@ -113,8 +113,31 @@ the Release build was launched and its top-level windows were captured with `Pri
   that still said scanning changes nothing.
 
 Not covered: the Settings reset confirmation or Save path, theme switching, light theme, 150/200%
-DPI, keyboard-only and screen-reader use, and any scan, organize or undo action. The packaged ZIP was
-not launched; this used the Release build output only.
+DPI, keyboard-only and screen-reader use, and any scan, organize or undo action. This used the Release
+build output only; the packaged artifact was launched separately, below.
+
+## Packaged artifact smoke (2026-11-30)
+
+Another developer-host check, not a clean-machine gate. `pwsh -NoProfile -File scripts/publish.ps1`
+produced a fresh self-contained archive from clean commit `7b43c65`:
+
+- `artifacts/CTE.FileOrganizer-win-x64.zip` — 66,563,165 bytes
+- SHA-256 `421f67ffeb66c52437e9a41e24e6d6e08ea4242cbe522a5fff6895ee76d3eb9f`
+- `BUILD-INFO.txt` records a clean tree, SDK 11.0.100, `Signed: no`, `Uploaded: no`.
+
+The ZIP was extracted to an isolated temporary folder and its own `CTE.FileOrganizer.App.exe` was
+launched. The package contains 254 files, no `.pdb` files and no test assemblies, and ships
+`BUILD-INFO.txt`, `PRIVACY.md` and `THIRD-PARTY-NOTICES.md`. A text scan of the shipped `.md`,
+`.txt`, `.json`, `.config` and `.xml` files found no `D:\Projects` or `C:\Users` paths.
+
+The packaged main window, Settings and About rendered at their default sizes in the system dark
+theme, and the process exited with code 0. No `settings.json` was created. Redirecting
+`LOCALAPPDATA` did not change the app's known-folder resolution, so startup recovery again used the
+existing local journal: `journal.db` kept its previous timestamp (23:21) while `journal.db.lease` was
+locked and released by this run (23:47). No user folder was selected, scanned or modified.
+
+Not covered: a machine without the .NET SDK, network isolation, the reset/Save path, theme switching,
+light theme, DPI scaling, keyboard/screen-reader use, any scan/organize/undo action, or code signing.
 
 ## Clean-machine gate checklist
 
@@ -152,14 +175,14 @@ Not yet run. Execute on a clean Windows 11 x64 VM with no .NET SDK, no developer
 | 10k/100k scan performance and memory | Partial | Both sizes pass read-only and cancellation checks on this host; 100k took 18.7 s, +108.3 MB managed heap and 198.2 MB peak working set. No clean-machine or low-memory run. |
 | Developer-host UI smoke | Partial | All top-level windows opened and closed cleanly at default size in the system dark theme; no preference was written. Reset/save, DPI, keyboard, screen-reader, light-theme and execution flows are unexercised. |
 | Clean-machine smoke test | Not run | Checklist above is unexecuted. |
-| Packaging, signing and notices | Partial | A self-contained local ZIP, checksum, privacy notice and third-party notices were produced. The package is unsigned and has not been launched on a clean machine. |
+| Packaging, signing and notices | Partial | A self-contained local ZIP, checksum, privacy notice and third-party notices were produced from a clean tree, and the extracted package launched on this host. The package is unsigned and has not run on a clean machine. |
 | Execution and undo enabled | Yes, unsigned RC | The app registers the executor and undo service; both require explicit confirmation. Not certified for release. |
 
 Local package produced on 2026-11-30 (not uploaded or signed):
 
-- `artifacts/CTE.FileOrganizer-win-x64.zip` — 66,560,645 bytes
-- SHA-256 `2e286b431ee0356ec1673fafad5c43b630c8cce43c5337c9c058dd9fe153f24b`
-- `BUILD-INFO.txt` records commit `e953eb9`, a dirty working tree, SDK 11.0.100, `Signed: no`,
+- `artifacts/CTE.FileOrganizer-win-x64.zip` — 66,563,165 bytes
+- SHA-256 `421f67ffeb66c52437e9a41e24e6d6e08ea4242cbe522a5fff6895ee76d3eb9f`
+- `BUILD-INFO.txt` records commit `7b43c65`, a clean tree, SDK 11.0.100, `Signed: no`,
   `Uploaded: no`.
 
 The archive checksum changes if the build is repeated; the value above identifies only the local

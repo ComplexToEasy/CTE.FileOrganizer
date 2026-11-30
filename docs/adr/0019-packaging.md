@@ -22,3 +22,9 @@ The local package is reproducible in content but not guaranteed bit-for-bit iden
 because ZIP metadata and the build environment vary. The recorded checksum identifies the exact
 archive produced in one run. Signing and publication still require explicit owner authorization and
 external review.
+
+A self-contained publish resolves runtime-specific packages, so the project lock files record the
+`win-x64` graph as well as the default target. On 2026-11-30 the archive was extracted and its own
+executable was launched on the developer host: the main window, Settings and About rendered, and the
+process exited with code 0. That is not a clean-machine test; see `docs/05-TESTING.md` for the
+unexercised paths.
