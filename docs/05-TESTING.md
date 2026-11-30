@@ -74,14 +74,30 @@ satisfy the release gate.
 
 ## Performance measurement (this host only)
 
-`LargeScanPerformanceTests.Scan_and_preview_of_10k_files_is_read_only_and_cancellable` creates 10,000
-synthetic files, scans and plans them, verifies no file was added or removed, then cancels a second
-scan after 100 progress reports.
+`LargeScanPerformanceTests.Scan_and_preview_of_a_large_synthetic_folder_is_read_only_and_cancellable`
+creates synthetic files in one folder, scans and plans them, verifies that no file or folder was
+added or removed, records elapsed time and memory, then cancels a second scan after 100 progress
+reports. The suite runs 10,000 entries by default. Set `CTE_FILE_ORGANIZER_PERF_FILE_COUNT=100000`
+to run the 100,000-entry case without changing code:
+
+```powershell
+$env:CTE_FILE_ORGANIZER_PERF_FILE_COUNT='100000'
+dotnet test tests/CTE.FileOrganizer.WindowsTests/CTE.FileOrganizer.WindowsTests.csproj `
+  -c Release --no-build --no-restore --filter "FullyQualifiedName~LargeScanPerformanceTests" `
+  --logger "console;verbosity=detailed"
+```
 
 Recorded on Windows x64 build 26200 with .NET SDK 11.0.100/runtime 10.0.15, 2026-11-30:
-scan plus preview of 10,000 files completed in **1.5 s (about 6,700 files/s)**. This is a single
-developer-host observation, not a universal benchmark or a clean-machine result. The 100,000-entry
-case and memory measurement have not been run.
+
+| Entries | Scan + preview | Throughput | Managed heap delta | Working set after | Peak working set |
+|---|---|---|---|---|---|
+| 10,000 | 1.8 s | 5,415 files/s | +10.8 MB | 80.5 MB | 84.8 MB |
+| 100,000 | 18.7 s | 5,336 files/s | +108.3 MB | 193.2 MB | 198.2 MB |
+
+Both runs stayed read-only and cancellation left every source file in place. These are single
+developer-host observations, not universal benchmarks or clean-machine results. The 100,000-entry
+run created 100,000 tiny synthetic files in one directory; it does not cover large file contents,
+deep trees, antivirus interference or low-memory conditions.
 
 ## Clean-machine gate checklist
 
@@ -115,6 +131,7 @@ Not yet run. Execute on a clean Windows 11 x64 VM with no .NET SDK, no developer
 | Safety tests on Windows 11 NTFS | Partial | 190 unit, 53 integration and 67 Windows cases pass on this host. The tests use synthetic fixtures; a real Windows 11 clean-machine run is unexecuted. |
 | Crash injection at journal boundaries | Partial | The automated matrix, including two undo boundaries, passes; no real process kill, power loss or disk-full run. |
 | Crash injection during undo | Partial | Two modelled undo boundaries pass; no real interrupted undo, power loss or disk-full run. |
+| 10k/100k scan performance and memory | Partial | Both sizes pass read-only and cancellation checks on this host; 100k took 18.7 s, +108.3 MB managed heap and 198.2 MB peak working set. No clean-machine or low-memory run. |
 | Clean-machine smoke test | Not run | Checklist above is unexecuted. |
 | Packaging, signing and notices | Partial | A self-contained local ZIP, checksum, privacy notice and third-party notices were produced. The package is unsigned and has not been launched on a clean machine. |
 | Execution and undo enabled | Yes, unsigned RC | The app registers the executor and undo service; both require explicit confirmation. Not certified for release. |
