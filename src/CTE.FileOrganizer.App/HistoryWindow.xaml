@@ -7,7 +7,7 @@
         <StackPanel DockPanel.Dock="Top">
             <TextBlock Text="History" FontSize="24" FontWeight="SemiBold" />
             <TextBlock Margin="0,4,0,8" TextWrapping="Wrap"
-                       Text="Local journal records. Paths are shown for recovery; no file contents are stored. History is read-only in this build." />
+                       Text="Local journal records. Paths are shown for recovery; no file contents are stored. Undo is available only for a completed run and always asks for confirmation." />
             <TextBlock Margin="0,0,0,8" TextWrapping="Wrap"
                        Text="CSV export is opt-in and contains full paths. Treat the exported file as personal data." />
             <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Margin="0,0,0,12"
@@ -15,6 +15,9 @@
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right"
                     Margin="0,12,0,0">
+            <Button Content="Undo selected run…" IsEnabled="{Binding CanUndo}" Click="Undo_Click"
+                    Padding="20,8" Margin="0,0,8,0" AutomationProperties.Name="Undo selected run"
+                    ToolTip="Move the verified files of one completed run back to their original folders." />
             <Button Content="Export CSV…" IsEnabled="{Binding CanExport}" Click="Export_Click"
                     Padding="20,8" Margin="0,0,8,0" AutomationProperties.Name="Export history as CSV" />
             <Button Content="Close" Padding="20,8" Click="Close_Click" IsCancel="True" />

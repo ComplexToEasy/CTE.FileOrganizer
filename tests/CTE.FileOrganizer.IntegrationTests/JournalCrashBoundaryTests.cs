@@ -158,10 +158,79 @@ public sealed class JournalCrashBoundaryTests : IDisposable
         Assert.Empty(await journal.GetUnfinishedRunsAsync(CancellationToken.None));
     }
 
+    [Fact]
+    public async Task Undo_crash_after_pending_before_reverse_move_reconciles_as_not_executed()
+    {
+        var originalRunId = Guid.NewGuid();
+        var run = NewUndoRun(originalRunId);
+        var operation = NewUndoOperation(run.RunId);
+        using (var journal = CreateJournal())
+        {
+            await journal.InitializeAsync(CancellationToken.None);
+            await journal.BeginRunAsync(run, CancellationToken.None);
+            await journal.AppendPendingOperationAsync(operation, CancellationToken.None);
+            // Simulated crash: the reverse Pending record is durable but no reverse move occurred.
+        }
+
+        using var reopened = CreateJournal();
+        await reopened.InitializeAsync(CancellationToken.None);
+        var report = await new JournalReconciliationService(reopened,
+                new FixedEvidence(PathEvidence.VerifiedExpectedFile, PathEvidence.Missing))
+            .ReconcileAsync(CancellationToken.None);
+
+        var outcome = Assert.Single(report.Operations);
+        Assert.Equal(RecoveryOutcome.NotExecuted, outcome.Outcome);
+        var stored = Assert.Single(await reopened.GetOperationsAsync(run.RunId, CancellationToken.None));
+        Assert.Equal(JournalOperationStatus.NotExecuted, stored.Status);
+        Assert.Null(stored.Sha256);
+        var storedRun = await reopened.GetRunAsync(run.RunId, CancellationToken.None);
+        Assert.Equal(originalRunId, storedRun?.UndoOfRunId);
+        Assert.Equal(JournalRunStatus.Reconciled, storedRun?.Status);
+    }
+
+    [Fact]
+    public async Task Undo_crash_after_reverse_move_before_completed_mark_reconciles_as_recovered()
+    {
+        var originalRunId = Guid.NewGuid();
+        var run = NewUndoRun(originalRunId);
+        var operation = NewUndoOperation(run.RunId);
+        using (var journal = CreateJournal())
+        {
+            await journal.InitializeAsync(CancellationToken.None);
+            await journal.BeginRunAsync(run, CancellationToken.None);
+            await journal.AppendPendingOperationAsync(operation, CancellationToken.None);
+            // Simulated crash after the reverse rename but before the Completed mark.
+        }
+
+        using var reopened = CreateJournal();
+        await reopened.InitializeAsync(CancellationToken.None);
+        var report = await new JournalReconciliationService(reopened,
+                new FixedEvidence(PathEvidence.Missing, PathEvidence.VerifiedExpectedFile))
+            .ReconcileAsync(CancellationToken.None);
+
+        var outcome = Assert.Single(report.Operations);
+        Assert.Equal(RecoveryOutcome.RecoveredCompleted, outcome.Outcome);
+        var stored = Assert.Single(await reopened.GetOperationsAsync(run.RunId, CancellationToken.None));
+        Assert.Equal(JournalOperationStatus.RecoveredCompleted, stored.Status);
+        Assert.NotEqual(JournalOperationStatus.Completed, stored.Status);
+        Assert.Null(stored.Sha256);
+        var storedRun = await reopened.GetRunAsync(run.RunId, CancellationToken.None);
+        Assert.Equal(originalRunId, storedRun?.UndoOfRunId);
+        Assert.Equal(JournalRunStatus.Reconciled, storedRun?.Status);
+    }
+
     private SqliteJournal CreateJournal() => new(DatabasePath, clock);
 
     private static NewJournalRun NewRun() =>
         new(Guid.NewGuid(), @"C:\Source", @"C:\Destination", ConflictPolicy.Skip);
+
+    private static NewJournalRun NewUndoRun(Guid originalRunId) =>
+        new(Guid.NewGuid(), @"C:\Destination", @"C:\Source", ConflictPolicy.Skip, originalRunId);
+
+    private static NewJournalOperation NewUndoOperation(Guid runId) => new(Guid.NewGuid(), runId,
+        $@"C:\Destination\Images\{Guid.NewGuid():N}.txt", $@"C:\Source\{Guid.NewGuid():N}.txt",
+        @"\\?\Volume{00000000-0000-0000-0000-000000000000}\", "0000000100000002", 1_234,
+        new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero), "Images");
 
     private static NewJournalOperation NewOperation(Guid runId) => new(Guid.NewGuid(), runId,
         $@"C:\Source\{Guid.NewGuid():N}.txt", $@"C:\Destination\Documents\{Guid.NewGuid():N}.txt",
@@ -223,8 +292,8 @@ public sealed class JournalCrashBoundaryTests : IDisposable
         public Task<JournalRun?> GetRunAsync(Guid runId, CancellationToken cancellationToken) =>
             inner.GetRunAsync(runId, cancellationToken);
 
-        public Task<JournalRun?> GetRunByUndoOfAsync(Guid originalRunId,
-            CancellationToken cancellationToken) => inner.GetRunByUndoOfAsync(originalRunId, cancellationToken);
+        public Task<IReadOnlyList<JournalRun>> GetUndoRunsAsync(Guid originalRunId,
+            CancellationToken cancellationToken) => inner.GetUndoRunsAsync(originalRunId, cancellationToken);
 
         public Task<IReadOnlyList<JournalOperation>> GetOperationsAsync(Guid runId,
             CancellationToken cancellationToken) => inner.GetOperationsAsync(runId, cancellationToken);

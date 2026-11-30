@@ -433,7 +433,47 @@ public sealed class PlanExecutorTests
         Assert.Equal(0, factory.PrepareCount);
     }
 
-    private static (PlanReview Review, Guid Revision) CreateReview(int operationCount = 1)
+    [Fact]
+    public async Task Matching_expected_hash_allows_the_move()
+    {
+        var events = new List<string>();
+        var journal = new FakeJournal(events);
+        var factory = new FakeMoveFactory(events, _ => new TestPreparedMove(events,
+            MoveCommitOutcome.Moved, sha256: new string('a', 64)));
+        var (review, revision) = CreateReview(expectedHash: new string('a', 64));
+
+        var report = await new PlanExecutor(journal, new FakeLeaseProvider(events, true), factory)
+            .ExecuteAsync(review, revision, true, null, CancellationToken.None);
+
+        Assert.Equal(1, report.Moved);
+        Assert.Contains("commit", events);
+        Assert.Equal(JournalOperationStatus.Completed,
+            Assert.Single(journal.Operations.Values).Status);
+    }
+
+    [Fact]
+    public async Task Expected_hash_mismatch_is_skipped_without_committing()
+    {
+        var events = new List<string>();
+        var journal = new FakeJournal(events);
+        var factory = new FakeMoveFactory(events, _ => new TestPreparedMove(events,
+            MoveCommitOutcome.Moved, sha256: new string('b', 64)));
+        var (review, revision) = CreateReview(expectedHash: new string('a', 64));
+
+        var report = await new PlanExecutor(journal, new FakeLeaseProvider(events, true), factory)
+            .ExecuteAsync(review, revision, true, null, CancellationToken.None);
+
+        Assert.Equal(JournalRunStatus.Completed, report.Status);
+        Assert.Equal(0, report.Moved);
+        Assert.Equal(1, report.Skipped);
+        Assert.DoesNotContain("commit", events);
+        var stored = Assert.Single(journal.Operations.Values);
+        Assert.Equal(JournalOperationStatus.Skipped, stored.Status);
+        Assert.Contains("recorded hash", stored.ErrorMessage, StringComparison.Ordinal);
+    }
+
+    private static (PlanReview Review, Guid Revision) CreateReview(int operationCount = 1,
+        string? expectedHash = null)
     {
         var operations = Enumerable.Range(0, operationCount).Select(index =>
         {
@@ -441,7 +481,10 @@ public sealed class PlanExecutorTests
             var source = new FileSnapshot(@"C:\source\" + name, name, ".txt", 8, Now,
                 "volume-id", $"file-id-{index}");
             return new PlannedOperation(source, @"C:\destination\Documents\" + name,
-                "Documents", PlanStatus.Ready, "Ready for review.");
+                "Documents", PlanStatus.Ready, "Ready for review.")
+            {
+                ExpectedSha256 = expectedHash
+            };
         }).ToArray();
         var plan = new OrganizationPlan(Guid.NewGuid(), Now, @"C:\source", @"C:\destination",
             ConflictPolicy.Skip, operations)
@@ -575,8 +618,9 @@ public sealed class PlanExecutorTests
 
         public Task<JournalRun?> GetRunAsync(Guid runId, CancellationToken cancellationToken) =>
             Task.FromResult<JournalRun?>(null);
-        public Task<JournalRun?> GetRunByUndoOfAsync(Guid originalRunId,
-            CancellationToken cancellationToken) => Task.FromResult<JournalRun?>(null);
+        public Task<IReadOnlyList<JournalRun>> GetUndoRunsAsync(Guid originalRunId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<JournalRun>>(Array.Empty<JournalRun>());
         public Task<IReadOnlyList<JournalOperation>> GetOperationsAsync(Guid runId, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<JournalOperation>>(Array.Empty<JournalOperation>());
         public Task<IReadOnlyList<JournalRun>> GetUnfinishedRunsAsync(CancellationToken cancellationToken) =>

@@ -19,11 +19,24 @@ public sealed record UndoPlan(PlanReview Review, int Eligible, int Skipped);
 /// </summary>
 public static class UndoPlanBuilder
 {
+    private static readonly IReadOnlySet<string> NoReversedPaths =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Builds a plan when no earlier undo has reversed anything.</summary>
     public static UndoPlan Build(JournalRun run, IReadOnlyList<JournalOperation> operations,
-        DirectoryIdentity sourceIdentity, DirectoryIdentity destinationIdentity, DateTimeOffset createdUtc)
+        DirectoryIdentity sourceIdentity, DirectoryIdentity destinationIdentity, DateTimeOffset createdUtc) =>
+        Build(run, operations, NoReversedPaths, sourceIdentity, destinationIdentity, createdUtc);
+
+    /// <param name="alreadyReversedOriginalPaths">
+    /// Normalized original paths that an earlier undo already moved back. They are never reversed twice.
+    /// </param>
+    public static UndoPlan Build(JournalRun run, IReadOnlyList<JournalOperation> operations,
+        IReadOnlySet<string> alreadyReversedOriginalPaths, DirectoryIdentity sourceIdentity,
+        DirectoryIdentity destinationIdentity, DateTimeOffset createdUtc)
     {
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(operations);
+        ArgumentNullException.ThrowIfNull(alreadyReversedOriginalPaths);
         ArgumentNullException.ThrowIfNull(sourceIdentity);
         ArgumentNullException.ThrowIfNull(destinationIdentity);
         if (run.Status != JournalRunStatus.Completed)
@@ -38,7 +51,9 @@ public static class UndoPlanBuilder
             .Where(item => item.Status == JournalOperationStatus.Completed)
             .ToArray();
         var eligible = completed
-            .Where(item => IsEligible(item, originalRoot, organizedRoot, sourceIdentity.VolumeId))
+            .Where(item => IsEligible(item, originalRoot, organizedRoot, sourceIdentity.VolumeId) &&
+                           WindowsPathPolicy.TryNormalize(item.OriginalPath, out var originalPath) &&
+                           !alreadyReversedOriginalPaths.Contains(originalPath))
             .OrderByDescending(item => item.Sequence)
             .ToArray();
 

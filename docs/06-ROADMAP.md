@@ -15,6 +15,14 @@ Undo journal and recovery, rule editor, settings persistence, filters, CSV expor
 ## Phase 4 — Release candidate
 Performance measurements, clean machine test, dependency/license/security review, documentation, screenshots and portable Windows x64 ZIP. Publish versioned build with SHA-256 checksum. Optional installer and code signing later; signing certificate may cost money. Warn users honestly about unsigned publisher/SmartScreen prompts; never instruct them to disable security protections.
 
+## Current status (2026-11-30)
+Phases 1–3 are implemented in source: read-only preview, journaled execution behind explicit
+confirmation, recovery inspection, history, CSV export, settings, rules, exclusions, themes and
+hash-bound repeatable undo. Phase 4 is partly prepared: a self-contained x64 ZIP, SHA-256 checksum,
+privacy notice and third-party notices are produced locally. The package is unsigned and has not been
+launched on a clean machine. Real process-kill, power-loss, disk-full, multi-process and Windows 11
+clean-machine gates remain open. See `docs/05-TESTING.md` for the exact gate status.
+
 ## Distribution proposal
 Product page on https://www.complextoeasy.com with download, screenshots, changelog, system requirements, privacy notice, support/feedback contact and checksum. GitHub Releases optional; decide source-code visibility and product license with owner. No auto-update in MVP. User approves all external publication.
 

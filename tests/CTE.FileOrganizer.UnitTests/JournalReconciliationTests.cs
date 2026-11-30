@@ -283,9 +283,9 @@ public sealed class JournalReconciliationTests
 
         public Task<JournalRun?> GetRunAsync(Guid runId, CancellationToken cancellationToken) =>
             Task.FromResult(Runs.GetValueOrDefault(runId));
-        public Task<JournalRun?> GetRunByUndoOfAsync(Guid originalRunId,
-            CancellationToken cancellationToken) => Task.FromResult(
-            Runs.Values.FirstOrDefault(run => run.UndoOfRunId == originalRunId));
+        public Task<IReadOnlyList<JournalRun>> GetUndoRunsAsync(Guid originalRunId,
+            CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<JournalRun>>(
+            Runs.Values.Where(run => run.UndoOfRunId == originalRunId).ToArray());
 
         public Task<IReadOnlyList<JournalOperation>> GetOperationsAsync(Guid runId,
             CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<JournalOperation>>(

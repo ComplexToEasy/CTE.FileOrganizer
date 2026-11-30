@@ -1,6 +1,7 @@
 # ADR 0009 — Prepared move adapter foundation
 
-Status: implementation added but not accepted for production execution; app wiring and execution remain disabled.
+Status: accepted as the Windows adapter for the unsigned release candidate; now registered in the app
+(see ADR 0017). Real crash, race and clean-machine gates remain open.
 
 ## Context
 
@@ -21,8 +22,9 @@ write-denying source opens, handle-relative destination directory creation, and 
    name. Collision or proven pre-mutation rejection is a safe rejection. An uncertain mover result,
    or any exception after the rename call begins, is returned as uncertain. After a reported move, it
    rechecks source metadata and hashes the retained handle again before returning success.
-5. The class is not registered in the WPF app. The contract is not approved for live use until the
-   Windows integration tests, crash/race tests, and independent safety review pass.
+5. The class is now registered in the WPF app behind an explicit execution confirmation (ADR 0017).
+   It is not certified for production release until real crash/race tests and independent safety
+   review pass.
 
 ## Consequences and remaining risks
 
@@ -36,13 +38,14 @@ write-denying source opens, handle-relative destination directory creation, and 
   directories automatically.
 - Root/ancestor substitution races, failures between journal/mkdir/rename/finalization, multiple
   processes, and real Windows 11 NTFS behavior still require runtime testing.
-- The UI remains preview-only; history, user-facing progress, recovery integration and undo remain
-  outstanding.
+- History, user-facing progress, recovery integration and hash-bound undo are now implemented; see
+  ADR 0017 and 0018.
 
 ## Verification update (2026-11-26)
 
 The isolated Windows fixtures for this adapter were executed on Windows x64 build 26200 with .NET
 SDK 11.0.100. Both pass after correcting the fixtures to dispose the prepared move before reading
 the files: the adapter deliberately retains the source handle with delete access and write-sharing
-denied until disposal, which also blocks an ordinary reader. No production path, crash injection or
-race test was performed, so the class remains unregistered and execution remains disabled.
+denied until disposal, which also blocks an ordinary reader. This paragraph records the state on
+2026-11-26; the adapter was later registered behind the confirmed execution flow (ADR 0017). No real
+crash injection, multi-process race or clean-machine test has been performed.

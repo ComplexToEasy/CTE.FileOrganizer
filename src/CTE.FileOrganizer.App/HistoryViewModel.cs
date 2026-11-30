@@ -34,6 +34,8 @@ public sealed class HistoryRunRow(JournalRunSummary summary)
     public string Source => Summary.Run.SourceRoot;
     public string Destination => Summary.Run.DestinationRoot;
     public string Error => Summary.Run.ErrorMessage ?? string.Empty;
+    public Guid? UndoOfRunId => Summary.Run.UndoOfRunId;
+    public bool IsUndoRun => UndoOfRunId is not null;
 }
 
 public sealed class HistoryOperationRow(JournalOperation operation)
@@ -61,7 +63,13 @@ public sealed class HistoryViewModel(SqliteJournal journal) : INotifyPropertyCha
     public HistoryRunRow? SelectedRun
     {
         get => selectedRun;
-        set { if (ReferenceEquals(selectedRun, value)) return; selectedRun = value; Changed(); }
+        set
+        {
+            if (ReferenceEquals(selectedRun, value)) return;
+            selectedRun = value;
+            Changed();
+            Changed(nameof(CanUndo));
+        }
     }
 
     public string Status
@@ -79,10 +87,18 @@ public sealed class HistoryViewModel(SqliteJournal journal) : INotifyPropertyCha
             isBusy = value;
             Changed();
             Changed(nameof(CanExport));
+            Changed(nameof(CanUndo));
         }
     }
 
     public bool CanExport => Runs.Count > 0 && !IsBusy;
+
+    /// <summary>
+    /// Undo is offered for any completed, non-undo run. The service re-reads the journal, refuses an
+    /// unfinished or ambiguous earlier undo, and builds a plan only for files not already reversed.
+    /// </summary>
+    public bool CanUndo => !IsBusy && SelectedRun is { IsUndoRun: false } row &&
+        row.Summary.Run.Status == JournalRunStatus.Completed;
 
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
@@ -95,6 +111,7 @@ public sealed class HistoryViewModel(SqliteJournal journal) : INotifyPropertyCha
             Runs.Clear();
             Operations.Clear();
             foreach (var run in runs) Runs.Add(new(run));
+            Changed(nameof(CanUndo));
             if (Runs.Count == 0)
             {
                 Status = "No runs have been recorded yet.";
@@ -170,6 +187,19 @@ public sealed class HistoryViewModel(SqliteJournal journal) : INotifyPropertyCha
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
     }
+
+    public void BeginUndo()
+    {
+        IsBusy = true;
+        Status = "Undoing the selected run…";
+    }
+
+    public void ShowUndoProgress(ExecutionProgress progress) =>
+        Status = $"Undoing… {progress.Completed}/{progress.Total} · {progress.Moved} moved back · " +
+                 $"{progress.Skipped} skipped · {progress.Failed} failed · " +
+                 $"{progress.CurrentFile ?? "finishing"}";
+
+    public void ReportStatus(string message) => Status = message;
 
     public async Task LoadOperationsAsync(HistoryRunRow? run, CancellationToken cancellationToken)
     {

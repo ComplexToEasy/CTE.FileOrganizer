@@ -1,6 +1,6 @@
 # ADR 0008 — Retain and verify directory ancestor chains
 
-Status: accepted as a Windows infrastructure primitive; execution remains disabled.
+Status: accepted as a Windows infrastructure primitive; used by the confirmed execution flow (ADR 0017).
 
 ## Context
 

@@ -15,7 +15,7 @@
             <TextBlock Margin="0,8,0,0" TextWrapping="Wrap"
                        Text="Verified files are moved back to their original folders in reverse order. Existing files are never overwritten or deleted. Files whose original path is occupied, whose folder is missing, or whose bytes changed are skipped." />
             <TextBlock Margin="0,8,0,0" TextWrapping="Wrap" FontWeight="SemiBold"
-                       Text="Undo is best effort and is not a backup. A partial undo is reported honestly." />
+                       Text="Undo is best effort and is not a backup. A partial undo is reported honestly, and you can run undo again for files that were left in place." />
             <Grid Margin="0,16,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="130" />

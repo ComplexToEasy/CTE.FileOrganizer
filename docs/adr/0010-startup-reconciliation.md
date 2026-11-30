@@ -1,6 +1,6 @@
 # ADR 0010 — Lease-guarded startup reconciliation
 
-Status: implemented and wired to the read-only shell; execution remains disabled.
+Status: implemented and wired to the shell; execution enabled behind confirmation (ADR 0017).
 
 ## Context
 

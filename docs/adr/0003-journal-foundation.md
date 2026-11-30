@@ -1,6 +1,6 @@
 # ADR 0003 — Durable journal foundation
 
-Status: accepted (Phase 2, execution still disabled); extended by ADR 0004 for the execution lease
+Status: accepted (Phase 2); execution is now enabled behind confirmation (ADR 0017) and extended by ADR 0004 for the execution lease
 and startup reconciliation.
 
 ## Context
@@ -34,7 +34,8 @@ its contracts without wiring a mover, executor, recovery service or UI action.
 
 ## Consequences
 
-- Execution still has no production caller and remains disabled.
+- Execution now has a production caller in the WPF shell (ADR 0017), enabled only after a reviewed
+  plan and an explicit confirmation.
 - `IJournalHistoryReader` now provides read-only run summaries for the local history window; it
   does not change records.
 - History CSV export is opt-in and only writes a new file (`FileMode.CreateNew`); it never

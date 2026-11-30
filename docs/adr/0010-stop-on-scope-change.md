@@ -1,6 +1,6 @@
 # ADR 0010 — Stop the batch when the reviewed scope changes
 
-Status: accepted for the application executor and Windows adapter; execution remains disabled.
+Status: accepted for the application executor and Windows adapter; execution enabled behind confirmation (ADR 0017).
 
 ## Context
 

@@ -13,7 +13,8 @@ namespace CTE.FileOrganizer.Infrastructure;
 /// not a new directory. This factory still requires NTFS race/crash validation before release.
 /// </summary>
 public sealed class WindowsPreparedMoveFactory(RootValidator rootValidator, IRootInspection inspection,
-    bool createDestinationDirectories = true) : IPreparedMoveFactory
+    bool createDestinationDirectories = true, bool allowDestinationAboveSource = false)
+    : IPreparedMoveFactory
 {
     public async Task<IPreparedMove> PrepareAsync(OrganizationPlan plan, PlannedOperation operation,
         CancellationToken cancellationToken)
@@ -29,8 +30,8 @@ public sealed class WindowsPreparedMoveFactory(RootValidator rootValidator, IRoo
         ProtectedLocations protectedLocations;
         try
         {
-            validation = await rootValidator.ValidateAsync(plan.SourceRoot, plan.DestinationRoot, cancellationToken)
-                .ConfigureAwait(false);
+            validation = await rootValidator.ValidateAsync(plan.SourceRoot, plan.DestinationRoot,
+                cancellationToken, allowDestinationAboveSource).ConfigureAwait(false);
             if (!validation.IsValid || validation.VolumeIdentity is null)
                 throw new ReviewedRootChangedException("The reviewed roots no longer pass safety checks.");
             protectedLocations = await inspection.GetProtectedLocationsAsync(cancellationToken).ConfigureAwait(false)
@@ -175,9 +176,6 @@ public sealed class WindowsPreparedMoveFactory(RootValidator rootValidator, IRoo
             var destinationParent = Path.GetDirectoryName(operation.Destination!)!;
             var relative = Path.GetRelativePath(plan.DestinationRoot, destinationParent);
             if (relative == ".") return Task.FromResult(destinationChain.Leaf);
-            if (!createDestinationDirectories)
-                throw new IOException(
-                    "The destination folder is missing; undo does not create folders.");
             if (!WindowsPathPolicy.TryNormalize(destinationParent, out var normalizedParent) ||
                 !WindowsPathPolicy.IsSameOrDescendant(normalizedParent, plan.DestinationRoot))
                 throw new IOException("The destination parent is outside the reviewed root.");
@@ -197,6 +195,9 @@ public sealed class WindowsPreparedMoveFactory(RootValidator rootValidator, IRoo
                 try { child = WindowsRelativeOpen.OpenDirectoryForMove(current, segment); }
                 catch (Win32Exception ex) when (ex.NativeErrorCode is 2 or 3)
                 {
+                    if (!createDestinationDirectories)
+                        throw new IOException(
+                            "The destination folder is missing; undo does not create folders.");
                     child = WindowsRelativeOpen.CreateDirectoryChildForMove(current, segment);
                 }
                 try { VerifyDestinationDirectory(child, nextPath, plan.DestinationRootIdentity!.VolumeId); }

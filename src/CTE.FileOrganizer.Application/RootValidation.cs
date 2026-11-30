@@ -23,14 +23,21 @@ public interface IRootInspection
 /// </summary>
 public sealed class RootValidator(IRootInspection inspection)
 {
-    public async Task<RootValidationResult> ValidateAsync(string source, string destination, CancellationToken cancellationToken)
+    /// <summary>
+    /// Validates the two roots. <paramref name="allowDestinationAboveSource"/> is used only by undo,
+    /// where the reverse of a previously journaled move can legitimately place the original source
+    /// above the current location. Every other check still applies.
+    /// </summary>
+    public async Task<RootValidationResult> ValidateAsync(string source, string destination,
+        CancellationToken cancellationToken, bool allowDestinationAboveSource = false)
     {
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!WindowsPathPolicy.TryNormalize(source, out var s) || !WindowsPathPolicy.TryNormalize(destination, out var d))
                 return Reject("A selected path is not a supported absolute folder path.");
-            if (!string.Equals(s, d, StringComparison.OrdinalIgnoreCase) && WindowsPathPolicy.IsSameOrDescendant(s, d))
+            if (!allowDestinationAboveSource &&
+                !string.Equals(s, d, StringComparison.OrdinalIgnoreCase) && WindowsPathPolicy.IsSameOrDescendant(s, d))
                 return Reject("The destination cannot be an ancestor of the source.");
             var protectedLocations = await inspection.GetProtectedLocationsAsync(cancellationToken).ConfigureAwait(false);
             if (protectedLocations is null || protectedLocations.Subtrees.Count == 0 || protectedLocations.ExactRoots.Count == 0)

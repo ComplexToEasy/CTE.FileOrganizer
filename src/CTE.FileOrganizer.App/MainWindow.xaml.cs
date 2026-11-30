@@ -16,6 +16,7 @@ public partial class MainWindow : Window
     private readonly OrganizerViewModel viewModel;
     private readonly SqliteJournal journal;
     private readonly PlanExecutor executor;
+    private readonly UndoService undoService;
     private readonly ISettingsStore settingsStore;
     private readonly CancellationTokenSource cancellation = new();
     private AppSettings settings;
@@ -28,6 +29,13 @@ public partial class MainWindow : Window
         journal = new SqliteJournal(JournalLocations.DefaultDatabasePath, new SystemClock());
         executor = new PlanExecutor(journal, new WindowsExecutionLeaseProvider(),
             new WindowsPreparedMoveFactory(validator, inspection));
+        // Undo never creates a folder and may legitimately move a file back above its current
+        // folder when the original run organized into a subfolder of the source.
+        var undoExecutor = new PlanExecutor(journal, new WindowsExecutionLeaseProvider(),
+            new WindowsPreparedMoveFactory(validator, inspection, createDestinationDirectories: false,
+                allowDestinationAboveSource: true));
+        undoService = new UndoService(journal, undoExecutor, new WindowsUndoRootIdentitySource(),
+            new SystemClock());
         viewModel = new OrganizerViewModel(validator,
             new PreviewService(new WindowsSafeScanSource(validator), new SystemClock()), executor);
         settingsStore = new JsonSettingsStore();
@@ -152,7 +160,7 @@ public partial class MainWindow : Window
 
     private void History_Click(object sender, RoutedEventArgs e)
     {
-        var window = new HistoryWindow(journal) { Owner = this };
+        var window = new HistoryWindow(journal, undoService) { Owner = this };
         window.ShowDialog();
     }
 

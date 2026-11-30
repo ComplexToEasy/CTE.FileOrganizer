@@ -1,6 +1,6 @@
 # ADR 0005 — Sequential reviewed-plan execution orchestration
 
-Status: accepted as an application-only Phase 2 increment; file execution remains disabled.
+Status: accepted as an application-only Phase 2 increment; later wired to the app by ADR 0017.
 
 ## Context
 

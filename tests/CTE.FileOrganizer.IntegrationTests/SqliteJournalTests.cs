@@ -340,6 +340,156 @@ public sealed class SqliteJournalTests : IDisposable
         Assert.Equal(start.AddMinutes(2), updated.UpdatedUtc);
     }
 
+    [Fact]
+    public async Task Undo_links_are_persisted_and_a_partial_undo_can_be_repeated()
+    {
+        using var journal = CreateJournal();
+        await journal.InitializeAsync(CancellationToken.None);
+        var original = await journal.BeginRunAsync(NewRun(), CancellationToken.None);
+        await journal.MarkRunAsync(original.RunId, JournalRunStatus.Completed, null, null,
+            CancellationToken.None);
+        var first = await journal.BeginRunAsync(new(Guid.NewGuid(), original.SourceRoot,
+            original.DestinationRoot, ConflictPolicy.Skip, original.RunId), CancellationToken.None);
+        var second = await journal.BeginRunAsync(new(Guid.NewGuid(), original.SourceRoot,
+            original.DestinationRoot, ConflictPolicy.Skip, original.RunId), CancellationToken.None);
+
+        Assert.Equal(original.RunId, first.UndoOfRunId);
+        Assert.Equal(original.RunId, second.UndoOfRunId);
+        var found = await journal.GetUndoRunsAsync(original.RunId, CancellationToken.None);
+        Assert.Equal(new[] { first.RunId, second.RunId }, found.Select(run => run.RunId));
+        Assert.Empty(await journal.GetUndoRunsAsync(Guid.NewGuid(), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Version2_unique_undo_index_is_migrated_to_a_repeatable_index()
+    {
+        var path = Path.Combine(root, "v2.db");
+        var runId = Guid.NewGuid();
+        const string timestamp = "2026-01-02T03:04:05.0000000+00:00";
+        await using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            await connection.OpenAsync(CancellationToken.None);
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"""
+                CREATE TABLE runs (
+                    run_id TEXT NOT NULL PRIMARY KEY,
+                    source_root TEXT NOT NULL,
+                    destination_root TEXT NOT NULL,
+                    conflict_policy TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    created_utc TEXT NOT NULL,
+                    updated_utc TEXT NOT NULL,
+                    error_code INTEGER NULL,
+                    error_message TEXT NULL,
+                    undo_of_run_id TEXT NULL
+                );
+                CREATE TABLE operations (
+                    operation_id TEXT NOT NULL PRIMARY KEY,
+                    run_id TEXT NOT NULL,
+                    sequence INTEGER NOT NULL,
+                    original_path TEXT NOT NULL,
+                    destination_path TEXT NOT NULL,
+                    source_volume_id TEXT NOT NULL,
+                    source_file_id TEXT NOT NULL,
+                    source_length INTEGER NOT NULL,
+                    source_last_write_utc TEXT NOT NULL,
+                    sha256 TEXT NULL,
+                    matched_rule TEXT NULL,
+                    status TEXT NOT NULL,
+                    created_utc TEXT NOT NULL,
+                    updated_utc TEXT NOT NULL,
+                    error_code INTEGER NULL,
+                    error_message TEXT NULL,
+                    UNIQUE (run_id, sequence)
+                );
+                CREATE UNIQUE INDEX ix_runs_undo_of ON runs (undo_of_run_id)
+                    WHERE undo_of_run_id IS NOT NULL;
+                INSERT INTO runs VALUES ('{runId:D}', 'C:\Source', 'C:\Destination', 'Skip',
+                    'Completed', '{timestamp}', '{timestamp}', NULL, NULL, NULL);
+                PRAGMA user_version = 2;
+                """;
+            await command.ExecuteNonQueryAsync(CancellationToken.None);
+        }
+
+        using var journal = new SqliteJournal(path, clock);
+        await journal.InitializeAsync(CancellationToken.None);
+
+        var first = await journal.BeginRunAsync(new(Guid.NewGuid(), @"C:\Source",
+            @"C:\Destination", ConflictPolicy.Skip, runId), CancellationToken.None);
+        var second = await journal.BeginRunAsync(new(Guid.NewGuid(), @"C:\Source",
+            @"C:\Destination", ConflictPolicy.Skip, runId), CancellationToken.None);
+        Assert.Equal(runId, first.UndoOfRunId);
+        Assert.Equal(runId, second.UndoOfRunId);
+        Assert.Equal(2, (await journal.GetUndoRunsAsync(runId, CancellationToken.None)).Count);
+    }
+
+    [Fact]
+    public async Task Version1_journal_is_migrated_without_losing_records()
+    {
+        var path = Path.Combine(root, "v1.db");
+        var runId = Guid.NewGuid();
+        var operationId = Guid.NewGuid();
+        const string timestamp = "2026-01-02T03:04:05.0000000+00:00";
+        await using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            await connection.OpenAsync(CancellationToken.None);
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"""
+                CREATE TABLE runs (
+                    run_id TEXT NOT NULL PRIMARY KEY,
+                    source_root TEXT NOT NULL,
+                    destination_root TEXT NOT NULL,
+                    conflict_policy TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    created_utc TEXT NOT NULL,
+                    updated_utc TEXT NOT NULL,
+                    error_code INTEGER NULL,
+                    error_message TEXT NULL
+                );
+                CREATE TABLE operations (
+                    operation_id TEXT NOT NULL PRIMARY KEY,
+                    run_id TEXT NOT NULL,
+                    sequence INTEGER NOT NULL,
+                    original_path TEXT NOT NULL,
+                    destination_path TEXT NOT NULL,
+                    source_volume_id TEXT NOT NULL,
+                    source_file_id TEXT NOT NULL,
+                    source_length INTEGER NOT NULL,
+                    source_last_write_utc TEXT NOT NULL,
+                    sha256 TEXT NULL,
+                    matched_rule TEXT NULL,
+                    status TEXT NOT NULL,
+                    created_utc TEXT NOT NULL,
+                    updated_utc TEXT NOT NULL,
+                    error_code INTEGER NULL,
+                    error_message TEXT NULL,
+                    UNIQUE (run_id, sequence)
+                );
+                INSERT INTO runs VALUES ('{runId:D}', 'C:\Source', 'C:\Destination', 'Skip',
+                    'Completed', '{timestamp}', '{timestamp}', NULL, NULL);
+                INSERT INTO operations VALUES ('{operationId:D}', '{runId:D}', 1,
+                    'C:\Source\a.txt', 'C:\Destination\Images\a.txt', 'VOL1', 'FILE1', 10,
+                    '{timestamp}', '{new string('a', 64)}', 'Images', 'Completed',
+                    '{timestamp}', '{timestamp}', NULL, NULL);
+                PRAGMA user_version = 1;
+                """;
+            await command.ExecuteNonQueryAsync(CancellationToken.None);
+        }
+
+        using var journal = new SqliteJournal(path, clock);
+        await journal.InitializeAsync(CancellationToken.None);
+
+        var run = await journal.GetRunAsync(runId, CancellationToken.None);
+        Assert.NotNull(run);
+        Assert.Null(run.UndoOfRunId);
+        var operation = Assert.Single(await journal.GetOperationsAsync(runId, CancellationToken.None));
+        Assert.Equal(operationId, operation.OperationId);
+        Assert.Equal(JournalOperationStatus.Completed, operation.Status);
+        var undo = await journal.BeginRunAsync(new(Guid.NewGuid(), @"C:\Source", @"C:\Destination",
+            ConflictPolicy.Skip, runId), CancellationToken.None);
+        Assert.Equal(runId, undo.UndoOfRunId);
+    }
+
     private SqliteJournal CreateJournal() => new(DatabasePath, clock);
 
     private static NewJournalRun NewRun() =>

@@ -2,7 +2,20 @@
 
 Version 1.0 | Complex To Easy | Windows desktop utility
 
-Read AGENTS.md first, then docs in numeric order. These are proposed requirements, not an implemented application. No existing repository is assumed. Place these files in the root of a new repository, then use the prompt in CODEX_START.md. Keep documentation under version control; update it when approved scope changes. In a conflict, safety rules override functional requirements, which override UI preferences. Ask for approval before weakening safety or adding scope.
+Read AGENTS.md first, then docs in numeric order. This repository now contains an unsigned Windows 11 x64 release candidate: a read-only preview, journaled execution behind explicit confirmation, recovery inspection, history, settings, rules, exclusions, themes and hash-bound repeatable undo. Real crash, clean-machine, signing and publication gates remain open; see docs/05-TESTING.md. In a conflict, safety rules override functional requirements, which override UI preferences. Ask for approval before weakening safety or adding scope.
+
+## Build, test and package
+
+```powershell
+dotnet restore CTE.FileOrganizer.sln --locked-mode
+dotnet build CTE.FileOrganizer.sln -c Release --no-restore
+dotnet test CTE.FileOrganizer.sln -c Release --no-build --no-restore
+pwsh -NoProfile -File scripts/publish.ps1
+```
+
+The publish script writes an unsigned self-contained ZIP and SHA-256 checksum under `artifacts/`. It
+never uploads, signs, installs or launches the app. Tests use synthetic fixtures; never point them at
+real user folders.
 
 ## Documents
 - AGENTS.md — mandatory instructions for coding agents

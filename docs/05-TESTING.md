@@ -34,7 +34,7 @@ All tests use synthetic data in dedicated temporary folders, never real user fol
 
 These tests model a process stop by closing the journal without performing the next write. They use
 synthetic records and fake recovery evidence; no user file is inspected, moved, deleted or hashed.
-They do **not** kill a process, cut power, fill a disk or exercise undo.
+Undo boundaries are modelled the same way. They do **not** kill a process, cut power or fill a disk.
 
 | Boundary | Test | Expected durable state |
 |---|---|---|
@@ -47,13 +47,41 @@ They do **not** kill a process, cut power, fill a disk or exercise undo.
 | Run-finalization write fails | `PlanExecutorTests.Journal_failure_while_finishing_the_run_does_not_report_success` | Operation outcome is durable, run stays unfinished, caller sees the failure. |
 | During reconciliation | `JournalCrashBoundaryTests.Crash_during_reconciliation_keeps_unfinished_records_and_a_second_pass_resolves_them` | First outcome is terminal, the second stays Pending, the run stays Running; a second pass resolves it without rewriting the terminal record. |
 | Reconciliation cannot classify | `JournalReconciliationIntegrationTests.Unresolved_evidence_keeps_the_run_in_recovery_required` | Operation becomes Ambiguous and the run stays RecoveryRequired for manual inspection. |
+| Undo: after reverse Pending, before reverse move | `JournalCrashBoundaryTests.Undo_crash_after_pending_before_reverse_move_reconciles_as_not_executed` | The linked undo run records NotExecuted; the file stays at its organized path. |
+| Undo: after reverse move, before Completed mark | `JournalCrashBoundaryTests.Undo_crash_after_reverse_move_before_completed_mark_reconciles_as_recovered` | The linked undo run records RecoveredCompleted; no hash or normal completion is invented. |
 
 Invariant asserted across these cases: an operation is only `Completed` after a verified move with a
 SHA-256, and no durable record is silently dropped when the next write fails.
 
-Current status (2026-11-29): the automated matrix above passes on Windows x64. A real process kill,
-power loss, disk-full journal write and undo crash have **not** been run. This matrix alone does not
+Current status (2026-11-30): the automated matrix above passes on Windows x64. A real process kill,
+power loss and disk-full journal write have **not** been run. The undo cases use the same
+crash-boundary model and fake evidence, not a real interrupted undo. This matrix alone does not
 satisfy the release gate.
+
+## Undo and execution coverage (automated)
+
+- `WindowsExecutionIntegrationTests.Executor_journals_and_moves_a_real_file_end_to_end` exercises the
+  real journal, lease, prepared-move adapter and guarded mover on a synthetic file.
+- `Undo_moves_a_verified_file_back_and_records_the_link` reverses the move, checks content, clears the
+  destination and links the undo run to the original.
+- `Undo_skips_an_occupied_original_path_without_overwriting` preserves both files when the original
+  path is re-occupied.
+- `Undo_does_not_recreate_a_missing_original_folder` skips instead of creating a removed parent.
+- `Partial_undo_can_be_repeated_for_the_remaining_file` proves that a skipped file can be undone by a
+  later run while the already-restored file is not moved twice.
+- `PlanExecutorTests.Expected_hash_mismatch_is_skipped_without_committing` proves hash binding.
+- Journal tests cover schema v1 and v2 migration and repeated undo links.
+
+## Performance measurement (this host only)
+
+`LargeScanPerformanceTests.Scan_and_preview_of_10k_files_is_read_only_and_cancellable` creates 10,000
+synthetic files, scans and plans them, verifies no file was added or removed, then cancels a second
+scan after 100 progress reports.
+
+Recorded on Windows x64 build 26200 with .NET SDK 11.0.100/runtime 10.0.15, 2026-11-30:
+scan plus preview of 10,000 files completed in **1.5 s (about 6,700 files/s)**. This is a single
+developer-host observation, not a universal benchmark or a clean-machine result. The 100,000-entry
+case and memory measurement have not been run.
 
 ## Clean-machine gate checklist
 
@@ -62,7 +90,11 @@ Not yet run. Execute on a clean Windows 11 x64 VM with no .NET SDK, no developer
 - [ ] Publish the self-contained x64 build; record the exact command and output.
 - [ ] Verify the package starts with no installed .NET runtime and no network access.
 - [ ] Scan and preview a synthetic folder; confirm no source or destination file changes.
-- [ ] Confirm Organize remains disabled and no executor is registered.
+- [ ] Confirm Organize is disabled before a preview and that the confirmation dialog's Cancel changes
+      no file. Confirm a cancelled execution reports partial counts honestly.
+- [ ] Organize a synthetic run, then undo it; confirm the original content returns and the original
+      path is never overwritten. Repeat undo after re-occupying one original path; confirm only the
+      remaining files move.
 - [ ] Open the main window, Rules, Exclusions, History and Recovery; confirm they render and close cleanly.
 - [ ] Switch all three themes at 100/150/200% DPI; confirm no clipped critical action.
 - [ ] Confirm a corrupt settings file falls back to defaults with a warning and preserves history.
@@ -76,13 +108,23 @@ Not yet run. Execute on a clean Windows 11 x64 VM with no .NET SDK, no developer
 - Verify self-contained package and dependencies, license notices, privacy notice, README and checksum. Do not claim code signing unless actually signed.
 - No automatic release or upload. User approves distribution after reviewing evidence.
 
-### Gate status (2026-11-29)
+### Gate status (2026-11-30)
 
 | Gate | Status | Evidence / blocker |
 |---|---|---|
-| Safety tests on Windows 11 NTFS | Partial | Automated unit, integration and Windows tests pass; real execute path is still disabled and unproven. |
-| Crash injection at journal boundaries | Partial | Automated journal-boundary matrix passes; no real process kill, power loss or disk-full run. |
-| Crash injection during undo | Blocked | Undo is not implemented. |
+| Safety tests on Windows 11 NTFS | Partial | 190 unit, 53 integration and 67 Windows cases pass on this host. The tests use synthetic fixtures; a real Windows 11 clean-machine run is unexecuted. |
+| Crash injection at journal boundaries | Partial | The automated matrix, including two undo boundaries, passes; no real process kill, power loss or disk-full run. |
+| Crash injection during undo | Partial | Two modelled undo boundaries pass; no real interrupted undo, power loss or disk-full run. |
 | Clean-machine smoke test | Not run | Checklist above is unexecuted. |
-| Packaging, signing and notices | Not run | No published package or checksum reviewed. |
-| Execution and undo enabled | No | Execution stays disabled; no executor is registered. |
+| Packaging, signing and notices | Partial | A self-contained local ZIP, checksum, privacy notice and third-party notices were produced. The package is unsigned and has not been launched on a clean machine. |
+| Execution and undo enabled | Yes, unsigned RC | The app registers the executor and undo service; both require explicit confirmation. Not certified for release. |
+
+Local package produced on 2026-11-30 (not uploaded or signed):
+
+- `artifacts/CTE.FileOrganizer-win-x64.zip` — 66,560,645 bytes
+- SHA-256 `2e286b431ee0356ec1673fafad5c43b630c8cce43c5337c9c058dd9fe153f24b`
+- `BUILD-INFO.txt` records commit `e953eb9`, a dirty working tree, SDK 11.0.100, `Signed: no`,
+  `Uploaded: no`.
+
+The archive checksum changes if the build is repeated; the value above identifies only the local
+artifact described here.

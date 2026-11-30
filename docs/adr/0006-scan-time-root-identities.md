@@ -1,6 +1,6 @@
 # ADR 0006 — Capture selected root identities during scan
 
-Status: accepted as Phase 2 preparation; execution remains disabled.
+Status: accepted as Phase 2 preparation; used by the confirmed execution flow (ADR 0017).
 
 ## Context
 
