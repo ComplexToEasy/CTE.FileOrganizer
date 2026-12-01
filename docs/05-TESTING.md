@@ -143,6 +143,14 @@ locked and released by this run (23:47). No user folder was selected, scanned or
 Not covered: a machine without the .NET SDK, network isolation, the reset/Save path, theme switching,
 light theme, DPI scaling, keyboard/screen-reader use, any scan/organize/undo action, or code signing.
 
+The `artifacts/` folder is not version-controlled, so a later local rebuild from clean commit
+`4effbae` replaced the archive described above. That rebuild produced
+`CTE.FileOrganizer-win-x64.zip` (66,563,152 bytes, SHA-256
+`3229b55e6a3981190231affb4cedf90179307e01a91dbdeee4a57a432f30a2fe`) with `BUILD-INFO.txt`
+recording a clean tree, SDK 11.0.100, `Signed: no` and `Uploaded: no`. It contains 410 files
+(254 top-level plus satellite resources), no PDBs and the three notices. **This rebuild was not
+launched**, so the launch evidence above applies only to the earlier `7b43c65` package.
+
 ## Clean-machine gate checklist
 
 Not yet run. Execute on a clean Windows 11 x64 VM with no .NET SDK, no developer tools and no network.
@@ -179,15 +187,16 @@ Not yet run. Execute on a clean Windows 11 x64 VM with no .NET SDK, no developer
 | 10k/100k scan performance and memory | Partial | Both sizes pass read-only and cancellation checks on this host; 100k took 18.7 s, +108.3 MB managed heap and 198.2 MB peak working set. No clean-machine or low-memory run. |
 | Developer-host UI smoke | Partial | All top-level windows opened and closed cleanly at default size in the system dark theme; no preference was written. Reset/save, DPI, keyboard, screen-reader, light-theme and execution flows are unexercised. |
 | Clean-machine smoke test | Not run | Checklist above is unexecuted. |
-| Packaging, signing and notices | Partial | A self-contained local ZIP, checksum, privacy notice and third-party notices were produced from a clean tree, and the extracted package launched on this host. The package is unsigned and has not run on a clean machine. |
+| Packaging, signing and notices | Partial | A self-contained local ZIP, checksum, privacy notice and third-party notices were produced from a clean tree. The earlier `7b43c65` package was launched on this host; the current `4effbae` rebuild was not. The package is unsigned and has not run on a clean machine. |
 | Execution and undo enabled | Yes, unsigned RC | The app registers the executor and undo service; both require explicit confirmation. Not certified for release. |
 
-Local package produced on 2026-11-30 (not uploaded or signed):
+Local package retained on 2026-12-01 (rebuilt from clean commit `4effbae`; not uploaded or signed):
 
-- `artifacts/CTE.FileOrganizer-win-x64.zip` — 66,563,165 bytes
-- SHA-256 `421f67ffeb66c52437e9a41e24e6d6e08ea4242cbe522a5fff6895ee76d3eb9f`
-- `BUILD-INFO.txt` records commit `7b43c65`, a clean tree, SDK 11.0.100, `Signed: no`,
+- `artifacts/CTE.FileOrganizer-win-x64.zip` — 66,563,152 bytes (410 files, 254 top-level)
+- SHA-256 `3229b55e6a3981190231affb4cedf90179307e01a91dbdeee4a57a432f30a2fe`
+- `BUILD-INFO.txt` records commit `4effbae`, a clean tree, SDK 11.0.100, `Signed: no`,
   `Uploaded: no`.
 
-The archive checksum changes if the build is repeated; the value above identifies only the local
-artifact described here.
+The earlier `7b43c65` package was 66,563,165 bytes with SHA-256 `421f67ff…`; it was launched on
+this host (see above). The archive checksum changes if the build is repeated; the current value
+identifies only the retained local artifact.

@@ -117,12 +117,12 @@ Verification on Windows x64 build 26200 with .NET SDK 11.0.100/runtime 10.0.15:
 
 - `dotnet build CTE.FileOrganizer.sln -c Release --no-restore` — succeeded, 0 warnings, 0 errors.
 - `dotnet test CTE.FileOrganizer.sln -c Release --no-build --no-restore` — passed 199 unit, 54 integration and 67 Windows cases (re-verified 2026-12-01).
-- `pwsh -NoProfile -File scripts/publish.ps1` — produced `artifacts/CTE.FileOrganizer-win-x64.zip` (66,563,165 bytes) and SHA-256 `421f67ffeb66c52437e9a41e24e6d6e08ea4242cbe522a5fff6895ee76d3eb9f` with `Signed: no`, `Uploaded: no`; the extracted package launched with exit code 0.
+- `pwsh -NoProfile -File scripts/publish.ps1` — rebuilt `artifacts/CTE.FileOrganizer-win-x64.zip` (66,563,152 bytes) from clean commit `4effbae` with SHA-256 `3229b55e6a3981190231affb4cedf90179307e01a91dbdeee4a57a432f30a2fe`, `Signed: no`, `Uploaded: no`. This rebuild was not launched; the earlier `7b43c65` package (66,563,165 bytes, SHA-256 `421f67ff…`) was launched with exit code 0.
 
 Known limits and open gates:
 
 - The tests use synthetic fixtures in temporary or Public Documents folders. They are not a Windows 11 clean-machine certification.
 - A real process kill, power loss, disk-full journal write, real interrupted undo and a true two-process race have not been run.
-- The package is unsigned. The Release build output and all top-level windows were launched once on this host, and the extracted ZIP was launched separately; the reset/Save path, light theme, 150/200% DPI, keyboard/screen-reader use, scan/execute/undo flows and a clean machine were not exercised.
+- The package is unsigned. The Release build output and all top-level windows were launched once on this host, and the earlier extracted `7b43c65` ZIP was launched separately; the current `4effbae` rebuild was not launched. The reset/Save path, light theme, 150/200% DPI, keyboard/screen-reader use, scan/execute/undo flows and a clean machine were not exercised.
 - The 10,000-entry and 100,000-entry scan measurements now run on this host only. The 100,000-entry case recorded 18.7 s (5,336 files/s), a +108.3 MB managed-heap change and a 198.2 MB peak working set. Clean-machine, low-memory and deep-tree cases have not been run.
 - No upload, signing, publication or deployment was performed. Distribution requires owner authorization and external release review.
