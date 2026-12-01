@@ -70,6 +70,10 @@ satisfy the release gate.
 - `Partial_undo_can_be_repeated_for_the_remaining_file` proves that a skipped file can be undone by a
   later run while the already-restored file is not moved twice.
 - `PlanExecutorTests.Expected_hash_mismatch_is_skipped_without_committing` proves hash binding.
+- `UndoServiceTests` covers the refusal rules before a plan is shown: a non-completed run, an undo of
+  an undo, a running or recovery-required prior undo, an ambiguous prior undo, missing root identity,
+  a fully reversed run, and execution without confirmation. A completed prior undo excludes only the
+  paths it already reversed.
 - Journal tests cover schema v1 and v2 migration and repeated undo links.
 
 ## Performance measurement (this host only)
@@ -169,7 +173,7 @@ Not yet run. Execute on a clean Windows 11 x64 VM with no .NET SDK, no developer
 
 | Gate | Status | Evidence / blocker |
 |---|---|---|
-| Safety tests on Windows 11 NTFS | Partial | 190 unit, 54 integration and 67 Windows cases pass on this host. The tests use synthetic fixtures; a real Windows 11 clean-machine run is unexecuted. |
+| Safety tests on Windows 11 NTFS | Partial | 199 unit, 54 integration and 67 Windows cases pass on this host (re-verified 2026-12-01). The tests use synthetic fixtures; a real Windows 11 clean-machine run is unexecuted. |
 | Crash injection at journal boundaries | Partial | The automated matrix, including two undo boundaries, passes; no real process kill, power loss or disk-full run. |
 | Crash injection during undo | Partial | Two modelled undo boundaries pass; no real interrupted undo, power loss or disk-full run. |
 | 10k/100k scan performance and memory | Partial | Both sizes pass read-only and cancellation checks on this host; 100k took 18.7 s, +108.3 MB managed heap and 198.2 MB peak working set. No clean-machine or low-memory run. |

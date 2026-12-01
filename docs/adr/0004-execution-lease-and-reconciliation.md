@@ -40,8 +40,8 @@ move during reconciliation, and an uncertain result must never be recorded as su
 
 ## Consequences
 
-- The lease and reconciliation service are now called at startup by `StartupRecoveryService` (ADR
-  0010); no executor is registered and execution remains disabled.
+- The lease and reconciliation service are called at startup by `StartupRecoveryService` (ADR 0010).
+  The executor was later registered in the shell behind confirmation (ADR 0017).
 - Reconciliation writes only to the journal. A journal failure propagates as
   `JournalUnavailableException` after any earlier writes have committed, leaving the run unfinished
   and therefore still visible on the next startup.

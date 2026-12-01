@@ -107,6 +107,8 @@ Smoke-tested the Release build on this host. The main window and the Rules, Excl
 
 Published a fresh self-contained package from clean commit `7b43c65` and launched the extracted artifact. The ZIP is 66,563,165 bytes with SHA-256 `421f67ffeb66c52437e9a41e24e6d6e08ea4242cbe522a5fff6895ee76d3eb9f`; `BUILD-INFO.txt` records a clean tree, SDK 11.0.100, `Signed: no` and `Uploaded: no`. It contains 254 files, no PDBs and no test assemblies, ships the privacy and third-party notices, and a text scan found no developer-machine paths. The packaged main window, Settings and About rendered and the process exited with code 0; no `settings.json` was created. `LOCALAPPDATA` redirection did not change known-folder resolution, so startup recovery used the existing local journal read-only while taking and releasing the lease. This is not a clean-machine, network-isolated or signing check.
 
+Added focused `UndoServiceTests` for the refusal rules that run before any reverse plan is shown. A non-completed run, an undo of an undo, a running or recovery-required earlier undo, an earlier undo with an ambiguous operation, missing root identity, a fully reversed run and execution without confirmation are all rejected with clear messages. A completed earlier undo excludes only the paths it already reversed, so a partial undo can be retried for the rest. The tests use a fake journal and identity source; the executor is never called. Verification on Windows x64 build 26200 with .NET SDK 11.0.100/runtime 10.0.15: `dotnet build CTE.FileOrganizer.sln -c Release --no-restore` succeeded with zero warnings/errors; `dotnet test CTE.FileOrganizer.sln -c Release --no-build --no-restore` passed 199 unit, 54 integration and 67 Windows cases. These remain synthetic tests, not Windows 11 clean-machine, real crash or multi-process certification.
+
 ## Current status — 2026-11-30
 
 Phases 1–3 are implemented in source. The WPF shell can check roots, scan, preview, filter, include rows, execute a reviewed plan after a separate confirmation, inspect local history and recovery, export CSV, and undo a completed run in reverse order. Undo is hash-bound, never overwrites or deletes, does not create missing original folders, and can be repeated for files left in place. Settings schema is version 3; the journal schema is version 3.
@@ -114,7 +116,7 @@ Phases 1–3 are implemented in source. The WPF shell can check roots, scan, pre
 Verification on Windows x64 build 26200 with .NET SDK 11.0.100/runtime 10.0.15:
 
 - `dotnet build CTE.FileOrganizer.sln -c Release --no-restore` — succeeded, 0 warnings, 0 errors.
-- `dotnet test CTE.FileOrganizer.sln -c Release --no-build --no-restore` — passed 190 unit, 54 integration and 67 Windows cases.
+- `dotnet test CTE.FileOrganizer.sln -c Release --no-build --no-restore` — passed 199 unit, 54 integration and 67 Windows cases (re-verified 2026-12-01).
 - `pwsh -NoProfile -File scripts/publish.ps1` — produced `artifacts/CTE.FileOrganizer-win-x64.zip` (66,563,165 bytes) and SHA-256 `421f67ffeb66c52437e9a41e24e6d6e08ea4242cbe522a5fff6895ee76d3eb9f` with `Signed: no`, `Uploaded: no`; the extracted package launched with exit code 0.
 
 Known limits and open gates:
