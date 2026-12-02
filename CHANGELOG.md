@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-beta.2 - 2026-12-02
+
+Branding-only update. The organizer behaviour is unchanged from 1.0.0-beta.1.
+
+- Embedded the Complex To Easy brand icon (16-256 px frames from the website's 512 px app icon) in `CTE.FileOrganizer.App.exe`, so Explorer, the title bar, taskbar and Alt+Tab show it.
+- Set the assembly informational version to `1.0.0-beta.2`.
+- The build is still unsigned and still not certified by the real crash, clean-machine or multi-process gates.
+
 ## 1.0.0-beta.1 - 2026-12-02
 
 First public beta, distributed as an unsigned Windows 11 x64 ZIP from GitHub Releases.
