@@ -130,3 +130,13 @@ Known limits and open gates:
 - The package is unsigned. The Release build output and all top-level windows were launched once on this host, and the earlier extracted `7b43c65` ZIP was launched separately; the current `4effbae` rebuild was not launched. The reset/Save path, light theme, 150/200% DPI, keyboard/screen-reader use, scan/execute/undo flows and a clean machine were not exercised.
 - The 10,000-entry and 100,000-entry scan measurements now run on this host only. The 100,000-entry case recorded 18.7 s (5,336 files/s), a +108.3 MB managed-heap change and a 198.2 MB peak working set. Clean-machine, low-memory and deep-tree cases have not been run.
 - No upload, signing, publication or deployment was performed. Distribution requires owner authorization and external release review.
+
+## Public beta published - 2026-12-02
+
+This section supersedes the earlier statement that no upload or publication had been performed.
+
+The repository `ComplexToEasy/CTE.FileOrganizer` is now public under the MIT license. Tag `v1.0.0-beta.1` (commit `eeb562a`) is published as a GitHub pre-release with two assets: `CTE.FileOrganizer-win-x64.zip` (66,563,152 bytes, 410 entries, no PDBs, notices present, `Signed: no`, `Uploaded: no`) and `CTE.FileOrganizer-win-x64.sha256`. The ZIP was rebuilt from the clean tag commit with `pwsh -NoProfile -File scripts/publish.ps1` and re-checked with `scripts/clean-machine-check.ps1` (hash matched, clean Compare reported zero warnings, cleanup succeeded).
+
+Anonymous verification: the repository and release pages return HTTP 200 without credentials, the ZIP asset returns HTTP 200 with length 66,563,152, the downloaded archive hash matches `b47fadc32500c1a49597352f7581ee17d349714b5ac92c286ddccdceaee9a404`, and the checksum asset contains the same hash. The website download page at https://complextoeasy.com/products/cte-file-organizer is live, prerendered, carries `SoftwareApplication` JSON-LD without invented ratings, and links to the GitHub assets.
+
+Still open and not implied by publishing: code signing, Windows 11 clean-machine testing, real process-kill/power-loss/disk-full recovery, multi-process race certification and manual UI/DPI/accessibility flows. The release text says so, tells users to verify the SHA-256, and never suggests disabling SmartScreen.

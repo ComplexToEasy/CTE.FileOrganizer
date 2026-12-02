@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-beta.1 - 2026-12-02
+
+First public beta, distributed as an unsigned Windows 11 x64 ZIP from GitHub Releases.
+
+- Published tag `v1.0.0-beta.1` and a GitHub pre-release with `CTE.FileOrganizer-win-x64.zip` (66,563,152 bytes, SHA-256 `b47fadc32500c1a49597352f7581ee17d349714b5ac92c286ddccdceaee9a404`) and its `.sha256` checksum.
+- Added a download page at https://complextoeasy.com/products/cte-file-organizer with requirements, changelog, privacy, checksum and known limitations.
+- The build is unsigned and is not certified by the real crash, clean-machine or multi-process gates.
+
 ## Unreleased
 
 - Started Phase 0 solution scaffold. File operations are not implemented.
