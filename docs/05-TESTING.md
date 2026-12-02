@@ -154,8 +154,12 @@ launched**, so the launch evidence above applies only to the earlier `7b43c65` p
 ## Clean-machine gate checklist
 
 Not yet run. Execute on a clean Windows 11 x64 VM with no .NET SDK, no developer tools and no network.
+A tested helper and a detailed manual matrix are in `scripts/clean-machine-check.ps1` and
+`docs/clean-machine-test.md`; the helper verifies the package and fixture but does not automate the
+GUI steps.
 
-- [ ] Publish the self-contained x64 build; record the exact command and output.
+- [ ] Verify the prebuilt self-contained x64 ZIP against its `.sha256`; record the hash, size and
+      `BUILD-INFO.txt` (`Signed: no`, `Uploaded: no`). Publishing happens on the developer host.
 - [ ] Verify the package starts with no installed .NET runtime and no network access.
 - [ ] Scan and preview a synthetic folder; confirm no source or destination file changes.
 - [ ] Confirm Organize is disabled before a preview and that the confirmation dialog's Cancel changes
